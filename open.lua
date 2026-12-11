@@ -1,3 +1,6 @@
+if _G.ESP_RUNNING and _G.ShutdownESP then pcall(_G.ShutdownESP) end
+_G.ESP_RUNNING = true
+
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
@@ -17,6 +20,11 @@ local EXCLUDED = { SeekDam=true, Screech=true, Timothy=true, Spider=true, Hide=t
 local enabled = true
 local gammaOn = true
 local tracked = {}
+local trackedCount = 0
+local MAX_TRACKED = 30
+local conns = {}
+
+local function addConn(c) table.insert(conns, c) return c end
 
 local hlFolder = Instance.new("Folder")
 hlFolder.Name = "ESP_HL"
@@ -28,88 +36,115 @@ bbFolder.Name = "ESP_BB"
 local ok2 = pcall(function() bbFolder.Parent = CoreGui end)
 if not ok2 then bbFolder.Parent = LP:WaitForChild("PlayerGui") end
 
-local saved = {
-    B = Lighting.Brightness, C = Lighting.ClockTime,
-    F = Lighting.FogEnd, FS = Lighting.FogStart, GS = Lighting.GlobalShadows,
-}
+if not _G.ESP_SAVED then
+    _G.ESP_SAVED = {
+        B = Lighting.Brightness, C = Lighting.ClockTime,
+        F = Lighting.FogEnd, FS = Lighting.FogStart, GS = Lighting.GlobalShadows,
+    }
+end
+
 local killedLights = {}
+local killedEffects = {}
 local lightConn = nil
+local effectConn = nil
 
-local function killLights()
-    for _, v in ipairs(workspace:GetDescendants()) do
-        if v:IsA("PointLight") or v:IsA("SpotLight") or v:IsA("SurfaceLight") or v:IsA("Fire") then
-            if killedLights[v] == nil then
-                killedLights[v] = v.Enabled
-                pcall(function() v.Enabled = false end)
-            end
-        end
-    end
+local function isLight(v)
+    return v:IsA("PointLight") or v:IsA("SpotLight") or v:IsA("SurfaceLight") or v:IsA("Fire")
 end
 
-local function restoreLights()
-    for light, was in pairs(killedLights) do
-        if light and light.Parent then
-            pcall(function() light.Enabled = was end)
-        end
-    end
-    killedLights = {}
+local function isEffect(v)
+    return v:IsA("Atmosphere") or v:IsA("BloomEffect") or v:IsA("SunRaysEffect") or v:IsA("BlurEffect") or v:IsA("ColorCorrectionEffect")
 end
 
-local function gammaOnFn()
+local function killLight(v)
+    if killedLights[v] ~= nil then return end
+    killedLights[v] = v.Enabled
+    pcall(function() v.Enabled = false end)
+end
+
+local function killEffect(v)
+    if killedEffects[v] ~= nil then return end
+    local s = {}
+    if v:IsA("Atmosphere") then
+        s.density = v.Density
+        pcall(function() v.Density = 0.1 end)
+    else
+        s.enabled = v.Enabled
+        pcall(function() v.Enabled = false end)
+    end
+    killedEffects[v] = s
+end
+
+local function applyGamma()
     Lighting.Brightness = 1.0
     Lighting.ClockTime = 15
     Lighting.FogEnd = 3000
     Lighting.FogStart = 500
     Lighting.GlobalShadows = false
+    for _, v in ipairs(workspace:GetDescendants()) do
+        if isLight(v) then killLight(v) end
+    end
     for _, v in ipairs(Lighting:GetChildren()) do
-        if v:IsA("Atmosphere") then v.Density = 0.1 end
-        if v:IsA("BloomEffect") or v:IsA("SunRaysEffect") or v:IsA("BlurEffect") or v:IsA("ColorCorrectionEffect") then
-            v.Enabled = false
+        if isEffect(v) then killEffect(v) end
+    end
+    if not lightConn then
+        lightConn = addConn(workspace.DescendantAdded:Connect(function(d)
+            if gammaOn and isLight(d) then killLight(d) end
+        end))
+    end
+    if not effectConn then
+        effectConn = addConn(Lighting.DescendantAdded:Connect(function(d)
+            if gammaOn and isEffect(d) then killEffect(d) end
+        end))
+    end
+end
+
+local function restoreGamma()
+    local s = _G.ESP_SAVED
+    Lighting.Brightness = s.B
+    Lighting.ClockTime = s.C
+    Lighting.FogEnd = s.F
+    Lighting.FogStart = s.FS
+    Lighting.GlobalShadows = s.GS
+    for light, was in pairs(killedLights) do
+        if light and light.Parent then pcall(function() light.Enabled = was end) end
+    end
+    for eff, st in pairs(killedEffects) do
+        if eff and eff.Parent then
+            pcall(function()
+                if st.density ~= nil then eff.Density = st.density end
+                if st.enabled ~= nil then eff.Enabled = st.enabled end
+            end)
         end
     end
-    killLights()
-    if not lightConn then
-        lightConn = workspace.DescendantAdded:Connect(function(d)
-            if not gammaOn then return end
-            if d:IsA("PointLight") or d:IsA("SpotLight") or d:IsA("SurfaceLight") or d:IsA("Fire") then
-                killedLights[d] = d.Enabled
-                pcall(function() d.Enabled = false end)
-            end
-        end)
-    end
-end
-
-local function gammaOff()
-    Lighting.Brightness = saved.B
-    Lighting.ClockTime = saved.C
-    Lighting.FogEnd = saved.F
-    Lighting.FogStart = saved.FS
-    Lighting.GlobalShadows = saved.GS
-    restoreLights()
+    killedLights = {}
+    killedEffects = {}
     if lightConn then lightConn:Disconnect() lightConn = nil end
+    if effectConn then effectConn:Disconnect() effectConn = nil end
 end
 
-gammaOnFn()
+applyGamma()
 
 task.spawn(function()
     while true do
         task.wait(3)
-        if gammaOn and Lighting.Brightness ~= 1.0 then
-            Lighting.Brightness = 1.0
-            Lighting.ClockTime = 15
+        if gammaOn then
+            if Lighting.Brightness ~= 1.0 then Lighting.Brightness = 1.0 end
+            if Lighting.ClockTime ~= 15 then Lighting.ClockTime = 15 end
+            if Lighting.FogEnd ~= 3000 then Lighting.FogEnd = 3000 end
+            if Lighting.FogStart ~= 500 then Lighting.FogStart = 500 end
+            if Lighting.GlobalShadows then Lighting.GlobalShadows = false end
+            for light in pairs(killedLights) do
+                if not light.Parent then killedLights[light] = nil end
+            end
+            for eff in pairs(killedEffects) do
+                if not eff.Parent then killedEffects[eff] = nil end
+            end
         end
     end
 end)
 local function alive(m)
     return m and m.Parent and m:IsDescendantOf(workspace)
-end
-
-local function isTarget(m)
-    if not m or not m:IsA("Model") then return false end
-    if not alive(m) then return false end
-    if Players:GetPlayerFromCharacter(m) then return false end
-    if EXCLUDED[m.Name] then return false end
-    return EXACT[m.Name] == true
 end
 
 local function hasEntityParent(m)
@@ -150,6 +185,7 @@ local function track(m)
     if not m or not m:IsA("Model") then return end
     if not alive(m) then return end
     if tracked[m] then return end
+    if trackedCount >= MAX_TRACKED then return end
     if not EXACT[m.Name] then return end
     if EXCLUDED[m.Name] then return end
     if Players:GetPlayerFromCharacter(m) then return end
@@ -185,6 +221,16 @@ local function track(m)
     t.Parent = bb
 
     tracked[m] = {hl = hl, bb = bb, a = a}
+    trackedCount = trackedCount + 1
+end
+
+local function untrack(m)
+    local e = tracked[m]
+    if e then
+        removeE(e)
+        tracked[m] = nil
+        trackedCount = trackedCount - 1
+    end
 end
 local function scanAll()
     for _, v in ipairs(workspace:GetDescendants()) do
@@ -194,16 +240,37 @@ end
 
 scanAll()
 
-workspace.DescendantAdded:Connect(function(d)
-    if d:IsA("Model") then
-        task.defer(function() track(d) end)
+addConn(workspace.DescendantAdded:Connect(function(d)
+    if d:IsA("Model") and EXACT[d.Name] then
+        task.spawn(function()
+            local tries = 0
+            while tries < 5 and not tracked[d] and alive(d) do
+                task.wait(0.15)
+                tries = tries + 1
+                track(d)
+            end
+        end)
+    elseif d:IsA("BasePart") then
+        local p = d.Parent
+        if p and p:IsA("Model") and EXACT[p.Name] and not tracked[p] then
+            task.defer(function() track(p) end)
+        end
     end
-end)
+end))
 
-workspace.DescendantRemoving:Connect(function(d)
-    if d:IsA("Model") then
-        local e = tracked[d]
-        if e then removeE(e) tracked[d] = nil end
+addConn(workspace.DescendantRemoving:Connect(function(d)
+    if d:IsA("Model") then untrack(d) end
+end))
+
+task.spawn(function()
+    while true do
+        task.wait(10)
+        if not enabled then continue end
+        for _, v in ipairs(workspace:GetDescendants()) do
+            if v:IsA("Model") and EXACT[v.Name] and not tracked[v] then
+                track(v)
+            end
+        end
     end
 end)
 
@@ -217,30 +284,50 @@ task.spawn(function()
         local pos = hrp.Position
         for m, e in pairs(tracked) do
             if not alive(m) then
-                removeE(e)
-                tracked[m] = nil
-            elseif e.a and e.a.Parent then
+                untrack(m)
+            elseif not EXACT[m.Name] or EXCLUDED[m.Name] then
+                untrack(m)
+            elseif not e.hl or not e.hl.Parent then
+                untrack(m)
+                track(m)
+            elseif not e.a or not e.a.Parent then
+                local newA = getAnchor(m)
+                e.a = newA
+                if newA and e.bb then e.bb.Adornee = newA end
+            else
                 local d = (pos - e.a.Position).Magnitude
                 local v = d <= 1200
                 if e.hl then e.hl.Enabled = v end
                 if e.bb then e.bb.Enabled = v end
-            else
-                if e.hl then e.hl.Enabled = false end
-                if e.bb then e.bb.Enabled = false end
             end
         end
     end
 end)
 
-UIS.InputBegan:Connect(function(i, gp)
+addConn(UIS.InputBegan:Connect(function(i, gp)
     if gp then return end
     if i.KeyCode == Enum.KeyCode.R then
         enabled = not enabled
         for _, e in pairs(tracked) do removeE(e) end
         tracked = {}
+        trackedCount = 0
         if enabled then scanAll() end
     elseif i.KeyCode == Enum.KeyCode.G then
         gammaOn = not gammaOn
-        if gammaOn then gammaOnFn() else gammaOff() end
+        if gammaOn then applyGamma() else restoreGamma() end
     end
-end)
+end))
+
+_G.ShutdownESP = function()
+    _G.ESP_RUNNING = false
+    for _, c in ipairs(conns) do
+        pcall(function() c:Disconnect() end)
+    end
+    conns = {}
+    for _, e in pairs(tracked) do removeE(e) end
+    tracked = {}
+    trackedCount = 0
+    restoreGamma()
+    pcall(function() hlFolder:Destroy() end)
+    pcall(function() bbFolder:Destroy() end)
+end
