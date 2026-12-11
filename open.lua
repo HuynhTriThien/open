@@ -1,381 +1,246 @@
 local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
-local CollectionService = game:GetService("CollectionService")
+local UIS = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local Lighting = game:GetService("Lighting")
-local RunService = game:GetService("RunService")
 
-local LocalPlayer = Players.LocalPlayer
-local Camera = workspace.CurrentCamera
+local LP = Players.LocalPlayer
 
-local CONFIG = {
-    ToggleKey = Enum.KeyCode.R,
-    FullbrightKey = Enum.KeyCode.G,
-    DistanceCull = 2000,
-    MaxTracked = 40,
-    HighlightFill = Color3.fromRGB(255, 255, 255),
-    HighlightFillTransparency = 0.65,
-    HighlightOutline = Color3.fromRGB(255, 255, 255),
-    HighlightOutlineTransparency = 0.2,
-    BillboardWidth = 180,
-    BillboardHeight = 22,
-    BillboardOffset = Vector3.new(0, 3, 0),
-    TextColor = Color3.fromRGB(255, 255, 255),
-    TextStroke = 0.3,
-    FullbrightBrightness = 1.0,
-    FullbrightClockTime = 15,
-    FullbrightFogEnd = 3000,
+local EXACT = {
+    RushMoving=true, AmbushMoving=true,
+    FigureRig=true, FigureRagdoll=true, Figure=true,
+    GrumbleRig=true, SeekMoving=true,
+    Giggles=true, GloombatSwarm=true,
+    Eyes=true, Dread=true, Halt=true,
 }
+local EXCLUDED = { SeekDam=true, Screech=true, Timothy=true, Spider=true, Hide=true, Dupe=true }
 
 local enabled = true
-local fullbrightEnabled = true
+local gammaOn = true
 local tracked = {}
-local trackedCount = 0
 
--- Danh sách tên model chính xác của quái (tuyệt đối)
-local EXACT_NAMES = {
-    ["RushMoving"] = true,
-    ["AmbushMoving"] = true,
-    ["FigureRig"] = true,
-    ["FigureRagdoll"] = true,
-    ["Figure"] = true,
-    ["GrumbleRig"] = true,
-    ["SeekMoving"] = true,
-    ["Giggles"] = true,
-    ["GloombatSwarm"] = true,
-    ["Eyes"] = true,
-    ["Dread"] = true,
-    ["Halt"] = true,
+local hlFolder = Instance.new("Folder")
+hlFolder.Name = "ESP_HL"
+local ok = pcall(function() hlFolder.Parent = CoreGui end)
+if not ok then hlFolder.Parent = LP:WaitForChild("PlayerGui") end
+
+local bbFolder = Instance.new("Folder")
+bbFolder.Name = "ESP_BB"
+local ok2 = pcall(function() bbFolder.Parent = CoreGui end)
+if not ok2 then bbFolder.Parent = LP:WaitForChild("PlayerGui") end
+
+local saved = {
+    B = Lighting.Brightness, C = Lighting.ClockTime,
+    F = Lighting.FogEnd, FS = Lighting.FogStart, GS = Lighting.GlobalShadows,
 }
+local killedLights = {}
+local lightConn = nil
 
--- Loại trừ hoàn toàn (boss SeekDam phòng 200, entity gây lag, v.v.)
-local EXCLUDED_NAMES = {
-    ["SeekDam"] = true,
-    ["Screech"] = true, -- Bỏ theo yêu cầu (gây lag, gắn camera)
-    ["Timothy"] = true,
-    ["Spider"] = true,
-    ["Hide"] = true,
-}
-local highlightFolder = Instance.new("Folder")
-highlightFolder.Name = "EntityESPHighlight"
-local ok1 = pcall(function() highlightFolder.Parent = CoreGui end)
-if not ok1 then highlightFolder.Parent = LocalPlayer:WaitForChild("PlayerGui") end
-
-local billboardFolder = Instance.new("Folder")
-billboardFolder.Name = "EntityESPLabels"
-local ok2 = pcall(function() billboardFolder.Parent = CoreGui end)
-if not ok2 then billboardFolder.Parent = LocalPlayer:WaitForChild("PlayerGui") end
-
-local fullbrightSaved = nil
-local lightsSaved = {}
-local lightsConn = nil
-
-local LIGHT_CLASSES = {PointLight = true, SpotLight = true, SurfaceLight = true}
-local EFFECT_CLASSES = {
-    BloomEffect = true, SunRaysEffect = true,
-    BlurEffect = true, ColorCorrectionEffect = true,
-}
-
-local function saveLighting()
-    fullbrightSaved = {
-        Brightness = Lighting.Brightness,
-        ClockTime = Lighting.ClockTime,
-        FogEnd = Lighting.FogEnd,
-        FogStart = Lighting.FogStart,
-        GlobalShadows = Lighting.GlobalShadows,
-        OutdoorAmbient = Lighting.OutdoorAmbient,
-        Ambient = Lighting.Ambient,
-        EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
-        EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
-        atmosphereDensities = {},
-        effectStates = {},
-    }
-    for _, obj in ipairs(Lighting:GetChildren()) do
-        if obj:IsA("Atmosphere") then
-            fullbrightSaved.atmosphereDensities[obj] = obj.Density
-        elseif EFFECT_CLASSES[obj.ClassName] then
-            fullbrightSaved.effectStates[obj] = obj.Enabled
+local function killLights()
+    for _, v in ipairs(workspace:GetDescendants()) do
+        if v:IsA("PointLight") or v:IsA("SpotLight") or v:IsA("SurfaceLight") or v:IsA("Fire") then
+            if killedLights[v] == nil then
+                killedLights[v] = v.Enabled
+                pcall(function() v.Enabled = false end)
+            end
         end
     end
 end
 
-local function killOneLight(light)
-    if lightsSaved[light] then return end
-    local state = {class = light.ClassName, Enabled = nil, Brightness = nil}
-    if LIGHT_CLASSES[light.ClassName] then
-        state.Enabled = light.Enabled
-        state.Brightness = light.Brightness
-        light.Enabled = false
-    elseif light:IsA("Fire") then
-        state.Enabled = light.Enabled
-        light.Enabled = false
-    end
-    lightsSaved[light] = state
-end
-
-local function killAllLights()
-    local count = 0
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if LIGHT_CLASSES[obj.ClassName] or obj:IsA("Fire") then
-            killOneLight(obj)
-            count = count + 1
-            if count % 100 == 0 then task.wait() end
-        end
-    end
-end
-
-local function restoreAllLights()
-    for light, state in pairs(lightsSaved) do
+local function restoreLights()
+    for light, was in pairs(killedLights) do
         if light and light.Parent then
-            pcall(function()
-                if state.Enabled ~= nil then light.Enabled = state.Enabled end
-                if state.Brightness ~= nil and LIGHT_CLASSES[state.class] then
-                    light.Brightness = state.Brightness
-                end
-            end)
+            pcall(function() light.Enabled = was end)
         end
     end
-    lightsSaved = {}
+    killedLights = {}
 end
 
-local function applyFullbright()
-    Lighting.Brightness = CONFIG.FullbrightBrightness
-    Lighting.ClockTime = CONFIG.FullbrightClockTime
-    Lighting.FogEnd = CONFIG.FullbrightFogEnd
+local function gammaOnFn()
+    Lighting.Brightness = 1.0
+    Lighting.ClockTime = 15
+    Lighting.FogEnd = 3000
     Lighting.FogStart = 500
     Lighting.GlobalShadows = false
-    Lighting.OutdoorAmbient = Color3.fromRGB(140, 140, 140)
-    Lighting.Ambient = Color3.fromRGB(120, 120, 120)
-    Lighting.EnvironmentDiffuseScale = 0.5
-    Lighting.EnvironmentSpecularScale = 0.5
-    for _, obj in ipairs(Lighting:GetChildren()) do
-        if obj:IsA("Atmosphere") then
-            obj.Density = 0.1
-            obj.Haze = 0
-            obj.Glare = 0
-        elseif EFFECT_CLASSES[obj.ClassName] then
-            obj.Enabled = false
+    for _, v in ipairs(Lighting:GetChildren()) do
+        if v:IsA("Atmosphere") then v.Density = 0.1 end
+        if v:IsA("BloomEffect") or v:IsA("SunRaysEffect") or v:IsA("BlurEffect") or v:IsA("ColorCorrectionEffect") then
+            v.Enabled = false
         end
     end
-    killAllLights()
-    if not lightsConn then
-        lightsConn = workspace.DescendantAdded:Connect(function(desc)
-            if not fullbrightEnabled then return end
-            if LIGHT_CLASSES[desc.ClassName] or desc:IsA("Fire") then
-                killOneLight(desc)
+    killLights()
+    if not lightConn then
+        lightConn = workspace.DescendantAdded:Connect(function(d)
+            if not gammaOn then return end
+            if d:IsA("PointLight") or d:IsA("SpotLight") or d:IsA("SurfaceLight") or d:IsA("Fire") then
+                killedLights[d] = d.Enabled
+                pcall(function() d.Enabled = false end)
             end
         end)
     end
-    fullbrightEnabled = true
 end
 
-local function restoreLighting()
-    if not fullbrightSaved then return end
-    Lighting.Brightness = fullbrightSaved.Brightness
-    Lighting.ClockTime = fullbrightSaved.ClockTime
-    Lighting.FogEnd = fullbrightSaved.FogEnd
-    Lighting.FogStart = fullbrightSaved.FogStart
-    Lighting.GlobalShadows = fullbrightSaved.GlobalShadows
-    Lighting.OutdoorAmbient = fullbrightSaved.OutdoorAmbient
-    Lighting.Ambient = fullbrightSaved.Ambient
-    Lighting.EnvironmentDiffuseScale = fullbrightSaved.EnvironmentDiffuseScale
-    Lighting.EnvironmentSpecularScale = fullbrightSaved.EnvironmentSpecularScale
-    for obj, density in pairs(fullbrightSaved.atmosphereDensities) do
-        if obj and obj.Parent then obj.Density = density end
-    end
-    for obj, en in pairs(fullbrightSaved.effectStates) do
-        if obj and obj.Parent then obj.Enabled = en end
-    end
-    restoreAllLights()
-    if lightsConn then
-        lightsConn:Disconnect()
-        lightsConn = nil
-    end
-    fullbrightEnabled = false
+local function gammaOff()
+    Lighting.Brightness = saved.B
+    Lighting.ClockTime = saved.C
+    Lighting.FogEnd = saved.F
+    Lighting.FogStart = saved.FS
+    Lighting.GlobalShadows = saved.GS
+    restoreLights()
+    if lightConn then lightConn:Disconnect() lightConn = nil end
 end
 
-saveLighting()
-applyFullbright()
+gammaOnFn()
 
 task.spawn(function()
     while true do
-        task.wait(1)
-        if fullbrightEnabled then
-            Lighting.Brightness = CONFIG.FullbrightBrightness
-            Lighting.ClockTime = CONFIG.FullbrightClockTime
+        task.wait(3)
+        if gammaOn and Lighting.Brightness ~= 1.0 then
+            Lighting.Brightness = 1.0
+            Lighting.ClockTime = 15
         end
     end
 end)
-local function isAlive(model)
-    return model and model.Parent and model:IsDescendantOf(workspace)
+local function alive(m)
+    return m and m.Parent and m:IsDescendantOf(workspace)
 end
 
-local function isTargetEntity(model)
-    if not model or not model:IsA("Model") then return false end
-    if not isAlive(model) then return false end
-    if Players:GetPlayerFromCharacter(model) then return false end
-    local name = model.Name
-    if EXCLUDED_NAMES[name] then return false end
-    return EXACT_NAMES[name] == true
+local function isTarget(m)
+    if not m or not m:IsA("Model") then return false end
+    if not alive(m) then return false end
+    if Players:GetPlayerFromCharacter(m) then return false end
+    if EXCLUDED[m.Name] then return false end
+    return EXACT[m.Name] == true
 end
 
-local function hasEntityAncestor(model)
-    local p = model.Parent
+local function hasEntityParent(m)
+    local p = m.Parent
     while p and p ~= workspace do
-        if p:IsA("Model") and EXACT_NAMES[p.Name] then return true end
+        if p:IsA("Model") and EXACT[p.Name] then return true end
         p = p.Parent
     end
     return false
 end
 
-local function getAnchorPart(model)
-    if not model then return nil end
-    if model:IsA("BasePart") then return model end
-    local hrp = model:FindFirstChild("HumanoidRootPart")
-    if hrp and hrp:IsA("BasePart") then return hrp end
-    if model.PrimaryPart then return model.PrimaryPart end
-    local head = model:FindFirstChild("Head")
-    if head and head:IsA("BasePart") then return head end
-    local ok, bcf = pcall(function() return model:GetBoundingBox() end)
+local function getAnchor(m)
+    if m:IsA("BasePart") then return m end
+    local h = m:FindFirstChild("Head")
+    if h and h:IsA("BasePart") then return h end
+    local ok, bcf = pcall(function() return m:GetBoundingBox() end)
     if ok and bcf then
-        local center = bcf.Position
-        local best, bestD = nil, math.huge
-        for _, child in ipairs(model:GetDescendants()) do
-            if child:IsA("BasePart") then
-                local d = (child.Position - center).Magnitude
-                if d < bestD then best, bestD = child, d end
+        local c = bcf.Position
+        local best, bd = nil, math.huge
+        for _, v in ipairs(m:GetDescendants()) do
+            if v:IsA("BasePart") then
+                local d = (v.Position - c).Magnitude
+                if d < bd then best, bd = v, d end
             end
         end
         if best then return best end
     end
-    return model:FindFirstChildWhichIsA("BasePart")
+    return m:FindFirstChildWhichIsA("BasePart")
 end
 
-local function buildESP(model)
-    local anchor = getAnchorPart(model)
-    if not anchor then return nil end
+local function removeE(e)
+    if e.hl then pcall(function() e.hl:Destroy() end) end
+    if e.bb then pcall(function() e.bb:Destroy() end) end
+end
+
+local function track(m)
+    if not enabled then return end
+    if not m or not m:IsA("Model") then return end
+    if not alive(m) then return end
+    if tracked[m] then return end
+    if not EXACT[m.Name] then return end
+    if EXCLUDED[m.Name] then return end
+    if Players:GetPlayerFromCharacter(m) then return end
+    if hasEntityParent(m) then return end
+
+    local a = getAnchor(m)
+    if not a then return end
 
     local hl = Instance.new("Highlight")
-    hl.Name = "ESP_HL"
-    hl.FillColor = CONFIG.HighlightFill
-    hl.FillTransparency = CONFIG.HighlightFillTransparency
-    hl.OutlineColor = CONFIG.HighlightOutline
-    hl.OutlineTransparency = CONFIG.HighlightOutlineTransparency
+    hl.FillColor = Color3.new(1, 1, 1)
+    hl.FillTransparency = 0.6
+    hl.OutlineColor = Color3.new(1, 1, 1)
+    hl.OutlineTransparency = 0.1
     hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    hl.Adornee = model
-    hl.Parent = highlightFolder
+    hl.Adornee = m
+    hl.Parent = hlFolder
 
     local bb = Instance.new("BillboardGui")
-    bb.Name = "ESP_BB"
-    bb.Size = UDim2.fromOffset(CONFIG.BillboardWidth, CONFIG.BillboardHeight)
-    bb.StudsOffset = CONFIG.BillboardOffset
+    bb.Size = UDim2.fromOffset(180, 24)
+    bb.StudsOffset = Vector3.new(0, 3, 0)
     bb.AlwaysOnTop = true
-    bb.Adornee = anchor
-    bb.Parent = billboardFolder
+    bb.Adornee = a
+    bb.Parent = bbFolder
 
-    local txt = Instance.new("TextLabel")
-    txt.Size = UDim2.fromScale(1, 1)
-    txt.BackgroundTransparency = 1
-    txt.TextColor3 = CONFIG.TextColor
-    txt.TextStrokeTransparency = CONFIG.TextStroke
-    txt.TextScaled = true
-    txt.Font = Enum.Font.Code
-    txt.Text = model.Name
-    txt.Parent = bb
+    local t = Instance.new("TextLabel")
+    t.Size = UDim2.fromScale(1, 1)
+    t.BackgroundTransparency = 1
+    t.TextColor3 = Color3.new(1, 1, 1)
+    t.TextStrokeTransparency = 0.3
+    t.TextScaled = true
+    t.Font = Enum.Font.Code
+    t.Text = m.Name
+    t.Parent = bb
 
-    return {model = model, hl = hl, bb = bb, txt = txt, anchor = anchor}
+    tracked[m] = {hl = hl, bb = bb, a = a}
 end
-
-local function tryTrack(model)
-    if not enabled then return end
-    if not isAlive(model) then return end
-    if tracked[model] then return end
-    if trackedCount >= CONFIG.MaxTracked then return end
-    if hasEntityAncestor(model) then return end
-    if not isTargetEntity(model) then return end
-
-    local entry = buildESP(model)
-    if entry then
-        tracked[model] = entry
-        trackedCount = trackedCount + 1
-    end
-end
-local function removeESP(entry)
-    if not entry then return end
-    if entry.hl then entry.hl:Destroy() end
-    if entry.bb then entry.bb:Destroy() end
-end
-
-local function initialScan()
-    local count = 0
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("Model") then
-            tryTrack(obj)
-            count = count + 1
-            if count % 500 == 0 then task.wait() end
-        end
+local function scanAll()
+    for _, v in ipairs(workspace:GetDescendants()) do
+        if v:IsA("Model") then track(v) end
     end
 end
 
-workspace.DescendantAdded:Connect(function(desc)
-    if not enabled then return end
-    if desc:IsA("Model") then
-        task.defer(function() tryTrack(desc) end)
+scanAll()
+
+workspace.DescendantAdded:Connect(function(d)
+    if d:IsA("Model") then
+        task.defer(function() track(d) end)
     end
 end)
 
-workspace.DescendantRemoving:Connect(function(desc)
-    if desc:IsA("Model") then
-        local e = tracked[desc]
-        if e then
-            removeESP(e)
-            tracked[desc] = nil
-            trackedCount = trackedCount - 1
-        end
+workspace.DescendantRemoving:Connect(function(d)
+    if d:IsA("Model") then
+        local e = tracked[d]
+        if e then removeE(e) tracked[d] = nil end
     end
 end)
-
-initialScan()
 
 task.spawn(function()
     while true do
-        task.wait(0.2)
+        task.wait(0.3)
         if not enabled then continue end
-        local myChar = LocalPlayer.Character
-        local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
-        if not myHrp then continue end
-        local myPos = myHrp.Position
-        for model, entry in pairs(tracked) do
-            if not isAlive(model) then
-                removeESP(entry)
-                tracked[model] = nil
-                trackedCount = trackedCount - 1
-            elseif entry.anchor and entry.anchor.Parent then
-                local dist = (myPos - entry.anchor.Position).Magnitude
-                local visible = dist <= CONFIG.DistanceCull
-                if entry.hl then entry.hl.Enabled = visible end
-                if entry.bb then entry.bb.Enabled = visible end
+        local ch = LP.Character
+        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        if not hrp then continue end
+        local pos = hrp.Position
+        for m, e in pairs(tracked) do
+            if not alive(m) then
+                removeE(e)
+                tracked[m] = nil
+            elseif e.a and e.a.Parent then
+                local d = (pos - e.a.Position).Magnitude
+                local v = d <= 1200
+                if e.hl then e.hl.Enabled = v end
+                if e.bb then e.bb.Enabled = v end
             else
-                if entry.hl then entry.hl.Enabled = false end
-                if entry.bb then entry.bb.Enabled = false end
+                if e.hl then e.hl.Enabled = false end
+                if e.bb then e.bb.Enabled = false end
             end
         end
     end
 end)
 
-UserInputService.InputBegan:Connect(function(input, gp)
+UIS.InputBegan:Connect(function(i, gp)
     if gp then return end
-    if input.KeyCode == CONFIG.ToggleKey then
+    if i.KeyCode == Enum.KeyCode.R then
         enabled = not enabled
-        for _, e in pairs(tracked) do removeESP(e) end
+        for _, e in pairs(tracked) do removeE(e) end
         tracked = {}
-        trackedCount = 0
-        if enabled then initialScan() end
-    elseif input.KeyCode == CONFIG.FullbrightKey then
-        if fullbrightEnabled then
-            restoreLighting()
-        else
-            applyFullbright()
-        end
+        if enabled then scanAll() end
+    elseif i.KeyCode == Enum.KeyCode.G then
+        gammaOn = not gammaOn
+        if gammaOn then gammaOnFn() else gammaOff() end
     end
 end)
