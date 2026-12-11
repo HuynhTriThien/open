@@ -64,7 +64,6 @@ local EXCLUDED_NAMES = {
     doorfake = true, dupe = true, hide = true, ["hide monster"] = true,
     figureragdoll = true,
 }
-
 local billboardFolder = Instance.new("Folder")
 billboardFolder.Name = "EntityESPLabels"
 local ok = pcall(function() billboardFolder.Parent = CoreGui end)
@@ -152,7 +151,6 @@ local function restoreAllLights()
     end
     lightsSaved = {}
 end
-
 local function applyFullbright()
     Lighting.Brightness = CONFIG.FullbrightBrightness
     Lighting.ClockTime = CONFIG.FullbrightClockTime
@@ -223,7 +221,6 @@ task.spawn(function()
 end)
 
 local removeESP, tryTrack, getAnchorPart, refreshAnchor, validateESP, isAnchorValid
-
 local function safeDestroy(obj)
     if obj then pcall(function() obj:Destroy() end) end
 end
@@ -297,7 +294,6 @@ local function matchesBlacklist(original)
     end
     return false
 end
-
 local function hasAncestorTracked(model)
     local p = model.Parent
     while p and p ~= workspace do
@@ -391,7 +387,6 @@ local function isEntity(model)
     if matchesPrefix(model.Name) then return true end
     return false
 end
-
 local function createBillboard(model, anchor)
     local billboard = Instance.new("BillboardGui")
     billboard.Name = "EntityLabel"
@@ -505,7 +500,6 @@ refreshAnchor = function(model, entry)
     if newAnchor then entry.anchorPosition = newAnchor.Position end
     entry.lastAnchorUpdate = os.clock()
 end
-
 tryTrack = function(model)
     if not enabled then return end
     if not isAlive(model) then return end
@@ -609,3 +603,103 @@ end)
 workspace.DescendantRemoving:Connect(function(desc)
     if desc:IsA("Model") then
         local entry = tracked[desc]
+        if entry then
+            removeESP(entry)
+            tracked[desc] = nil
+            trackedCount = trackedCount - 1
+        end
+    end
+end)
+
+initialScan()
+
+RunService.RenderStepped:Connect(function()
+    if not enabled then return end
+    if not Camera or not Camera.Parent then
+        Camera = workspace.CurrentCamera
+        if not Camera then return end
+    end
+
+    local myChar = LocalPlayer.Character
+    local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    local my2D = nil
+    local myPos = nil
+
+    if myHrp then
+        myPos = myHrp.Position
+        local sp = Camera:WorldToViewportPoint(myPos)
+        if sp.Z > 0 then my2D = Vector2.new(sp.X, sp.Y) end
+    end
+
+    for model, entry in pairs(tracked) do
+        if not isAlive(model) then
+            removeESP(entry)
+            tracked[model] = nil
+            trackedCount = trackedCount - 1
+        elseif not my2D or not myPos then
+            if entry.line then entry.line.Visible = false end
+            if entry.distLabel then entry.distLabel.Visible = false end
+            if entry.billboard then entry.billboard.Enabled = false end
+        else
+            if entry.billboard and not entry.billboard.Enabled then
+                entry.billboard.Enabled = true
+            end
+            local anchor = entry.anchor
+            if not anchor or not anchor.Parent then
+                if entry.line then entry.line.Visible = false end
+                if entry.distLabel then entry.distLabel.Visible = false end
+                if entry.billboard then entry.billboard.Enabled = false end
+            else
+                local dist = (myPos - anchor.Position).Magnitude
+                if dist > CONFIG.DistanceCull then
+                    if entry.line then entry.line.Visible = false end
+                    if entry.distLabel then entry.distLabel.Visible = false end
+                    if entry.billboard then entry.billboard.Enabled = false end
+                else
+                    local ts = Camera:WorldToViewportPoint(anchor.Position)
+                    if ts.Z < 0 then
+                        if entry.line then entry.line.Visible = false end
+                        if entry.distLabel then entry.distLabel.Visible = false end
+                        if entry.billboard then entry.billboard.Enabled = false end
+                    else
+                        local t2D = Vector2.new(ts.X, ts.Y)
+                        local d = t2D - my2D
+                        local len = d.Magnitude
+                        if len < 1 then
+                            if entry.line then entry.line.Visible = false end
+                            if entry.distLabel then entry.distLabel.Visible = false end
+                        else
+                            local mx = (my2D.X + t2D.X) / 2
+                            local my = (my2D.Y + t2D.Y) / 2
+                            entry.line.Position = UDim2.fromOffset(mx, my)
+                            entry.line.Size = UDim2.fromOffset(len, CONFIG.LineThickness)
+                            entry.line.Rotation = math.deg(math.atan2(d.Y, d.X))
+                            entry.line.Visible = true
+                            entry.distLabel.Position = UDim2.fromOffset(mx, my - 12)
+                            entry.distLabel.Text = string.format("%d studs", math.floor(dist))
+                            entry.distLabel.Visible = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == CONFIG.ToggleKey then
+        enabled = not enabled
+        for _, entry in pairs(tracked) do removeESP(entry) end
+        tracked = {}
+        trackedCount = 0
+        for k in pairs(dirtyModels) do dirtyModels[k] = nil end
+        if enabled then initialScan() end
+    elseif input.KeyCode == CONFIG.FullbrightKey then
+        if fullbrightEnabled then
+            restoreLighting()
+        else
+            applyFullbright()
+        end
+    end
+end)
