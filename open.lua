@@ -3,6 +3,7 @@ local UserInputService = game:GetService("UserInputService")
 local CollectionService = game:GetService("CollectionService")
 local CoreGui = game:GetService("CoreGui")
 local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
@@ -10,15 +11,15 @@ local Camera = workspace.CurrentCamera
 local CONFIG = {
     ToggleKey = Enum.KeyCode.R,
     FullbrightKey = Enum.KeyCode.G,
-    DistanceCull = 800,
-    MaxTracked = 30,
+    DistanceCull = 2000,
+    MaxTracked = 40,
     HighlightFill = Color3.fromRGB(255, 255, 255),
-    HighlightFillTransparency = 0.5,
+    HighlightFillTransparency = 0.65,
     HighlightOutline = Color3.fromRGB(255, 255, 255),
-    HighlightOutlineTransparency = 0,
+    HighlightOutlineTransparency = 0.2,
     BillboardWidth = 180,
-    BillboardHeight = 25,
-    BillboardOffset = Vector3.new(0, 2, 0),
+    BillboardHeight = 22,
+    BillboardOffset = Vector3.new(0, 3, 0),
     TextColor = Color3.fromRGB(255, 255, 255),
     TextStroke = 0.3,
     FullbrightBrightness = 1.0,
@@ -31,33 +32,29 @@ local fullbrightEnabled = true
 local tracked = {}
 local trackedCount = 0
 
-local ENTITY_TAGS = {"Entity", "Monster", "Mob", "DoorsEntity"}
-local EXCLUDE_TAGS = {"Friendly", "Harmless", "NPC", "Ally"}
-local ENTITY_ATTRS = {"IsEntity", "Entity", "IsMonster"}
-
-local NAME_MATCH = {
-    rush = true, eyes = true, dread = true, halt = true,
-    figure = true, seek = true,
-    jack = true, glitch = true, shadow = true, void = true,
-    window = true, lookman = true,
-    shy = true, giggles = true,
+-- Danh sách tên model chính xác của quái (tuyệt đối)
+local EXACT_NAMES = {
+    ["RushMoving"] = true,
+    ["AmbushMoving"] = true,
+    ["FigureRig"] = true,
+    ["FigureRagdoll"] = true,
+    ["Figure"] = true,
+    ["GrumbleRig"] = true,
+    ["SeekMoving"] = true,
+    ["Giggles"] = true,
+    ["GloombatSwarm"] = true,
+    ["Eyes"] = true,
+    ["Dread"] = true,
+    ["Halt"] = true,
 }
 
-local PREFIX_NAMES = {
-    "rushmoving", "rush_", "rushclone",
-    "ambushmoving", "ambush_", "ambushclone",
-    "seekmovingnewclone", "seekmoving", "seek_",
-    "figurerig", "figurenew", "figure_",
-    "grumblerig", "queengrumble",
-    "giggleceiling", "giggle_",
-    "gloombatswarm", "gloombat",
-}
-
+-- Loại trừ hoàn toàn (boss SeekDam phòng 200, entity gây lag, v.v.)
 local EXCLUDED_NAMES = {
-    ["dam seek"] = true, ["damseek"] = true, ["seek blob"] = true,
-    seekdam = true, gloombategg = true, louie = true,
-    doorfake = true, dupe = true, hide = true, ["hide monster"] = true,
-    figureragdoll = true,
+    ["SeekDam"] = true,
+    ["Screech"] = true, -- Bỏ theo yêu cầu (gây lag, gắn camera)
+    ["Timothy"] = true,
+    ["Spider"] = true,
+    ["Hide"] = true,
 }
 local highlightFolder = Instance.new("Folder")
 highlightFolder.Name = "EntityESPHighlight"
@@ -68,10 +65,6 @@ local billboardFolder = Instance.new("Folder")
 billboardFolder.Name = "EntityESPLabels"
 local ok2 = pcall(function() billboardFolder.Parent = CoreGui end)
 if not ok2 then billboardFolder.Parent = LocalPlayer:WaitForChild("PlayerGui") end
-
-workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
-    if workspace.CurrentCamera then Camera = workspace.CurrentCamera end
-end)
 
 local fullbrightSaved = nil
 local lightsSaved = {}
@@ -213,90 +206,23 @@ task.spawn(function()
         end
     end
 end)
-local function safeDestroy(obj)
-    if obj then pcall(function() obj:Destroy() end) end
-end
-
 local function isAlive(model)
-    if not model or not model.Parent then return false end
-    if not model:IsDescendantOf(workspace) then return false end
-    return true
+    return model and model.Parent and model:IsDescendantOf(workspace)
 end
 
-local function hasAnyTag(obj, tags)
-    for _, t in ipairs(tags) do
-        if CollectionService:HasTag(obj, t) then return true end
-    end
-    return false
-end
-
-local function hasAnyAttr(obj, attrs)
-    for _, a in ipairs(attrs) do
-        if obj:GetAttribute(a) == true then return true end
-    end
-    return false
-end
-
-local function safeNameMatch(original, key)
-    local lower = string.lower(original)
-    if lower == key then return true end
-    local start = 1
-    while true do
-        local s, e = string.find(lower, key, start, true)
-        if not s then break end
-        local before = s > 1 and lower:sub(s-1, s-1) or ""
-        local after = e < #lower and lower:sub(e+1, e+1) or ""
-        if (before == "" or not before:match("%w"))
-           and (after == "" or not after:match("%w")) then return true end
-        start = e + 1
-    end
-    if lower:sub(1, #key) == key then
-        local nextChar = original:sub(#key + 1, #key + 1)
-        if nextChar == "" then return true end
-        if nextChar:match("%u") or nextChar:match("%d") then return true end
-    end
-    return false
-end
-
-local function matchesName(name)
-    for k in pairs(NAME_MATCH) do
-        if safeNameMatch(name, k) then return true end
-    end
-    return false
-end
-
-local function matchesPrefix(name)
-    local lower = string.lower(name)
-    for _, k in ipairs(PREFIX_NAMES) do
-        if string.find(lower, k, 1, true) then return true end
-    end
-    return false
-end
-
-local function matchesBlacklist(name)
-    for k in pairs(EXCLUDED_NAMES) do
-        if safeNameMatch(name, k) then return true end
-    end
-    return false
-end
-
-local function isEntityModel(model)
+local function isTargetEntity(model)
     if not model or not model:IsA("Model") then return false end
     if not isAlive(model) then return false end
     if Players:GetPlayerFromCharacter(model) then return false end
-    if hasAnyTag(model, EXCLUDE_TAGS) then return false end
-    if matchesBlacklist(model.Name) then return false end
-    if hasAnyTag(model, ENTITY_TAGS) then return true end
-    if hasAnyAttr(model, ENTITY_ATTRS) then return true end
-    if matchesName(model.Name) then return true end
-    if matchesPrefix(model.Name) then return true end
-    return false
+    local name = model.Name
+    if EXCLUDED_NAMES[name] then return false end
+    return EXACT_NAMES[name] == true
 end
 
 local function hasEntityAncestor(model)
     local p = model.Parent
     while p and p ~= workspace do
-        if p:IsA("Model") and isEntityModel(p) then return true end
+        if p:IsA("Model") and EXACT_NAMES[p.Name] then return true end
         p = p.Parent
     end
     return false
@@ -360,19 +286,13 @@ local function buildESP(model)
     return {model = model, hl = hl, bb = bb, txt = txt, anchor = anchor}
 end
 
-local function removeESP(entry)
-    if not entry then return end
-    safeDestroy(entry.hl)
-    safeDestroy(entry.bb)
-end
-
 local function tryTrack(model)
     if not enabled then return end
     if not isAlive(model) then return end
     if tracked[model] then return end
     if trackedCount >= CONFIG.MaxTracked then return end
     if hasEntityAncestor(model) then return end
-    if not isEntityModel(model) then return end
+    if not isTargetEntity(model) then return end
 
     local entry = buildESP(model)
     if entry then
@@ -380,6 +300,12 @@ local function tryTrack(model)
         trackedCount = trackedCount + 1
     end
 end
+local function removeESP(entry)
+    if not entry then return end
+    if entry.hl then entry.hl:Destroy() end
+    if entry.bb then entry.bb:Destroy() end
+end
+
 local function initialScan()
     local count = 0
     for _, obj in ipairs(workspace:GetDescendants()) do
@@ -394,8 +320,7 @@ end
 workspace.DescendantAdded:Connect(function(desc)
     if not enabled then return end
     if desc:IsA("Model") then
-        task.wait(0.15)
-        tryTrack(desc)
+        task.defer(function() tryTrack(desc) end)
     end
 end)
 
