@@ -21,14 +21,27 @@ local HIGH = {
 local EXCLUDED = {
     seekdam=true, damseek=true, screech=true,
     timothy=true, spider=true, hide=true, louie=true,
+    figurepipe=true, pipefigure=true, figuepipe=true,
+}
+
+local DECOR = {
+    pipe=true, piper=true, vent=true, duct=true,
+    wall=true, floor=true, ceiling=true, door=true,
+    prop=true, decor=true, decoration=true,
+    statue=true, painting=true, poster=true, sign=true,
+    machine=true, generator=true, wire=true, cable=true,
+    button=true, lever=true, switch=true, panel=true,
+    monitor=true, screen=true, window=true, frame=true,
+    column=true, pillar=true, ladder=true, rail=true,
+    fence=true, gate=true, crate=true, barrel=true,
+    shelf=true, cabinet=true, table=true, chair=true,
+    light=true, lamp=true, plant=true, tree=true, rock=true,
 }
 
 local MAX_E = 50
 local DIST_LO = 800
 local DIST_HI = 2000
 local DIST_UNTRACK = 1200
-local DOOR_COLOR = Color3.new(1, 1, 1)
-local DOOR_AHEAD = 2
 
 local enabled = true
 local gammaOn = true
@@ -182,11 +195,20 @@ local function getCore(name)
     return nil
 end
 
+local function isDecor(name)
+    local lower = string.lower(name)
+    for k in pairs(DECOR) do
+        if string.find(lower, k, 1, true) then return true end
+    end
+    return false
+end
+
 local function matchEnt(name)
     local lower = string.lower(name)
     for ex in pairs(EXCLUDED) do
         if lower == ex or lower:sub(1, #ex + 1) == ex .. "_" then return false end
     end
+    if isDecor(name) then return false end
     return normMatch(name, CORE)
 end
 
@@ -229,10 +251,7 @@ end
 
 local function untrack(m)
     local e = tracked[m]
-    if e then
-        removeE(e)
-        tracked[m] = nil
-    end
+    if e then removeE(e); tracked[m] = nil end
 end
 
 local function countTracked()
@@ -242,8 +261,7 @@ local function countTracked()
 end
 
 local function evictWorst(myPos, isHighNew)
-    if not myPos then return false end
-    if not isHighNew then return false end
+    if not myPos or not isHighNew then return false end
     local worst, worstD = nil, -1
     for m, e in pairs(tracked) do
         if not e.isHigh and e.a and e.a.Parent then
@@ -294,7 +312,7 @@ local function track(m, myPos)
     tracked[m] = {hl=hl, bb=bb, a=a, core=core, isHigh=isHigh}
 end
 
--- ===== DOOR HELPERS =====
+-- ===== DOOR HELPERS (chỉ Billboard, không Highlight) =====
 
 local function getRoomNum(room)
     local n = tonumber(room.Name)
@@ -312,6 +330,17 @@ local function getRoomNum(room)
     return nil
 end
 
+local function getDoorNum(doorModel, room)
+    local lower = string.lower(doorModel.Name)
+    local n = lower:match("door%s*(%d+)")
+    if n then return tonumber(n) end
+    for _, a in ipairs({"RoomNumber","Number","DoorNumber","Index"}) do
+        local v = doorModel:GetAttribute(a)
+        if v then return tonumber(v) end
+    end
+    return getRoomNum(room)
+end
+
 local function findDoor(room)
     for _, v in ipairs(room:GetDescendants()) do
         if v:IsA("Model") or v:IsA("BasePart") then
@@ -323,17 +352,10 @@ local function findDoor(room)
             end
         end
     end
-    local best, bestZ = nil, -math.huge
-    for _, v in ipairs(room:GetDescendants()) do
-        if v:IsA("BasePart") and v.Size.Magnitude > 5 then
-            if v.Position.Z > bestZ then bestZ = v.Position.Z; best = v end
-        end
-    end
-    return best
+    return nil
 end
 
 local function removeDoorESP(d)
-    if d.hl then pcall(function() d.hl:Destroy() end) end
     if d.bb then pcall(function() d.bb:Destroy() end) end
 end
 
@@ -349,14 +371,6 @@ local function trackDoor(doorModel, label)
     end
     local anchor = getAnchor(doorModel)
     if not anchor then return end
-    local hl = Instance.new("Highlight")
-    hl.FillColor = DOOR_COLOR
-    hl.OutlineColor = DOOR_COLOR
-    hl.FillTransparency = 0.6
-    hl.OutlineTransparency = 0
-    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    hl.Adornee = doorModel
-    hl.Parent = hlF
     local bb = Instance.new("BillboardGui")
     bb.Size = UDim2.fromOffset(160, 26)
     bb.StudsOffset = Vector3.new(0, 4, 0)
@@ -366,13 +380,13 @@ local function trackDoor(doorModel, label)
     local t = Instance.new("TextLabel")
     t.Size = UDim2.fromScale(1, 1)
     t.BackgroundTransparency = 1
-    t.TextColor3 = DOOR_COLOR
+    t.TextColor3 = Color3.new(1, 1, 1)
     t.TextStrokeTransparency = 0.3
     t.TextScaled = true
     t.Font = Enum.Font.Code
     t.Text = label
     t.Parent = bb
-    trackedDoors[doorModel] = {hl=hl, bb=bb, a=anchor, label=label}
+    trackedDoors[doorModel] = {bb=bb, a=anchor, label=label}
 end
 
 local function scanDoors()
@@ -388,7 +402,7 @@ local function scanDoors()
         if room:IsA("Model") then
             local ok, bcf = pcall(function() return room:GetBoundingBox() end)
             if ok and bcf then
-                table.insert(rooms, {model=room, z=bcf.Position.Z, center=bcf.Position, num=getRoomNum(room)})
+                table.insert(rooms, {model=room, z=bcf.Position.Z, center=bcf.Position})
             end
         end
     end
@@ -402,16 +416,17 @@ local function scanDoors()
     end
     if not pIdx then return end
 
-    local baseNum = rooms[pIdx].num
     local keep = {}
-    for offset = 0, DOOR_AHEAD do
+    for offset = 0, 2 do
         local r = rooms[pIdx + offset]
         if r then
             local door = findDoor(r.model)
             if door then
-                local label = "Door " .. (r.num or (baseNum and (baseNum + offset) or (pIdx + offset)))
-                trackDoor(door, label)
-                keep[door] = true
+                local num = getDoorNum(door, r.model)
+                if num then
+                    trackDoor(door, "Door " .. num)
+                    keep[door] = true
+                end
             end
         end
     end
@@ -506,13 +521,15 @@ task.spawn(function()
                 if na and d.bb then d.bb.Adornee = na end
             end
         end
+        if tick % 10 == 0 then
+            scanDoors()
+        end
         if tick % 30 == 0 then
             for _, v in ipairs(workspace:GetDescendants()) do
                 if v:IsA("Model") and not tracked[v] and matchEnt(v.Name) then
                     track(v, pos)
                 end
             end
-            scanDoors()
         end
     end
 end)
