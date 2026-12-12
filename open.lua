@@ -155,11 +155,12 @@ task.spawn(function()
         end
     end
 end)
-local function normMatch(lower, tbl)
+local function normMatch(original, tbl)
+    local lower = string.lower(original)
     for k in pairs(tbl) do
         if lower == k then return true end
         if lower:sub(1, #k) == k then
-            local rest = lower:sub(#k + 1)
+            local rest = original:sub(#k + 1)
             if rest == "" or rest:match("^[%u%d_]") then return true end
         end
     end
@@ -171,7 +172,7 @@ local function getCore(name)
     for k in pairs(CORE) do
         if lower == k then return k end
         if lower:sub(1, #k) == k then
-            local rest = lower:sub(#k + 1)
+            local rest = name:sub(#k + 1)
             if rest == "" or rest:match("^[%u%d_]") then return k end
         end
     end
@@ -183,7 +184,7 @@ local function matchEnt(name)
     for ex in pairs(EXCLUDED) do
         if lower == ex or lower:sub(1, #ex + 1) == ex .. "_" then return false end
     end
-    return normMatch(lower, CORE)
+    return normMatch(name, CORE)
 end
 
 local function alive(m)
@@ -193,7 +194,7 @@ end
 local function hasEntParent(m)
     local p = m.Parent
     while p and p ~= workspace do
-        if p:IsA("Model") and normMatch(string.lower(p.Name), CORE) then return true end
+        if p:IsA("Model") and normMatch(p.Name, CORE) then return true end
         p = p.Parent
     end
     return false
@@ -242,7 +243,7 @@ local function evictWorst(myPos, isHighNew)
     if not isHighNew then return false end
     local worst, worstD = nil, -1
     for m, e in pairs(tracked) do
-        if not HIGH[e.core] and e.a and e.a.Parent then
+        if not e.isHigh and e.a and e.a.Parent then
             local d = (myPos - e.a.Position).Magnitude
             if d > worstD then
                 worstD = d
@@ -302,7 +303,6 @@ local function track(m, myPos)
 
     tracked[m] = {hl=hl, bb=bb, a=a, core=core, isHigh=isHigh}
 end
-
 local function getMyPos()
     local ch = LP.Character
     local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
