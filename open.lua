@@ -27,10 +27,13 @@ local MAX_E = 50
 local DIST_LO = 800
 local DIST_HI = 2000
 local DIST_UNTRACK = 1200
+local DOOR_COLOR = Color3.new(1, 1, 1)
+local DOOR_AHEAD = 2
 
 local enabled = true
 local gammaOn = true
 local tracked = {}
+local trackedDoors = {}
 local conns = {}
 
 local function addConn(c) table.insert(conns, c) return c end
@@ -245,16 +248,10 @@ local function evictWorst(myPos, isHighNew)
     for m, e in pairs(tracked) do
         if not e.isHigh and e.a and e.a.Parent then
             local d = (myPos - e.a.Position).Magnitude
-            if d > worstD then
-                worstD = d
-                worst = m
-            end
+            if d > worstD then worstD = d; worst = m end
         end
     end
-    if worst then
-        untrack(worst)
-        return true
-    end
+    if worst then untrack(worst); return true end
     return false
 end
 
@@ -263,18 +260,14 @@ local function track(m, myPos)
     if tracked[m] then return end
     if not matchEnt(m.Name) or hasEntParent(m) then return end
     if Players:GetPlayerFromCharacter(m) then return end
-
     local core = getCore(m.Name)
     if not core then return end
     local isHigh = HIGH[core] == true
-
     if countTracked() >= MAX_E then
         if not evictWorst(myPos, isHigh) then return end
     end
-
     local a = getAnchor(m)
     if not a then return end
-
     local hl = Instance.new("Highlight")
     hl.FillColor = Color3.new(1, 1, 1)
     hl.OutlineColor = Color3.new(1, 1, 1)
@@ -283,14 +276,12 @@ local function track(m, myPos)
     hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
     hl.Adornee = m
     hl.Parent = hlF
-
     local bb = Instance.new("BillboardGui")
     bb.Size = UDim2.fromOffset(180, 24)
     bb.StudsOffset = Vector3.new(0, 3, 0)
     bb.AlwaysOnTop = true
     bb.Adornee = a
     bb.Parent = bbF
-
     local t = Instance.new("TextLabel")
     t.Size = UDim2.fromScale(1, 1)
     t.BackgroundTransparency = 1
@@ -300,8 +291,137 @@ local function track(m, myPos)
     t.Font = Enum.Font.Code
     t.Text = m.Name
     t.Parent = bb
-
     tracked[m] = {hl=hl, bb=bb, a=a, core=core, isHigh=isHigh}
+end
+
+-- ===== DOOR HELPERS =====
+
+local function getRoomNum(room)
+    local n = tonumber(room.Name)
+    if n then return n end
+    for _, a in ipairs({"RoomNumber","Number","Index","Room","RoomIndex"}) do
+        local v = room:GetAttribute(a)
+        if v then return tonumber(v) end
+    end
+    for _, c in ipairs(room:GetChildren()) do
+        if (c:IsA("NumberValue") or c:IsA("IntValue"))
+           and (c.Name == "RoomNumber" or c.Name == "Number" or c.Name == "Index") then
+            return c.Value
+        end
+    end
+    return nil
+end
+
+local function findDoor(room)
+    for _, v in ipairs(room:GetDescendants()) do
+        if v:IsA("Model") or v:IsA("BasePart") then
+            local lower = string.lower(v.Name)
+            if string.find(lower, "door", 1, true)
+               and not string.find(lower, "fake", 1, true)
+               and not string.find(lower, "dupe", 1, true) then
+                return v
+            end
+        end
+    end
+    local best, bestZ = nil, -math.huge
+    for _, v in ipairs(room:GetDescendants()) do
+        if v:IsA("BasePart") and v.Size.Magnitude > 5 then
+            if v.Position.Z > bestZ then bestZ = v.Position.Z; best = v end
+        end
+    end
+    return best
+end
+
+local function removeDoorESP(d)
+    if d.hl then pcall(function() d.hl:Destroy() end) end
+    if d.bb then pcall(function() d.bb:Destroy() end) end
+end
+
+local function trackDoor(doorModel, label)
+    if trackedDoors[doorModel] then
+        local d = trackedDoors[doorModel]
+        if d.label ~= label and d.bb then
+            local t = d.bb:FindFirstChildWhichIsA("TextLabel")
+            if t then t.Text = label end
+            d.label = label
+        end
+        return
+    end
+    local anchor = getAnchor(doorModel)
+    if not anchor then return end
+    local hl = Instance.new("Highlight")
+    hl.FillColor = DOOR_COLOR
+    hl.OutlineColor = DOOR_COLOR
+    hl.FillTransparency = 0.6
+    hl.OutlineTransparency = 0
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.Adornee = doorModel
+    hl.Parent = hlF
+    local bb = Instance.new("BillboardGui")
+    bb.Size = UDim2.fromOffset(160, 26)
+    bb.StudsOffset = Vector3.new(0, 4, 0)
+    bb.AlwaysOnTop = true
+    bb.Adornee = anchor
+    bb.Parent = bbF
+    local t = Instance.new("TextLabel")
+    t.Size = UDim2.fromScale(1, 1)
+    t.BackgroundTransparency = 1
+    t.TextColor3 = DOOR_COLOR
+    t.TextStrokeTransparency = 0.3
+    t.TextScaled = true
+    t.Font = Enum.Font.Code
+    t.Text = label
+    t.Parent = bb
+    trackedDoors[doorModel] = {hl=hl, bb=bb, a=anchor, label=label}
+end
+
+local function scanDoors()
+    local cr = workspace:FindFirstChild("CurrentRooms")
+    if not cr then return end
+    local ch = LP.Character
+    local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local myPos = hrp.Position
+
+    local rooms = {}
+    for _, room in ipairs(cr:GetChildren()) do
+        if room:IsA("Model") then
+            local ok, bcf = pcall(function() return room:GetBoundingBox() end)
+            if ok and bcf then
+                table.insert(rooms, {model=room, z=bcf.Position.Z, center=bcf.Position, num=getRoomNum(room)})
+            end
+        end
+    end
+    if #rooms == 0 then return end
+    table.sort(rooms, function(a,b) return a.z < b.z end)
+
+    local pIdx, pD = nil, math.huge
+    for i, r in ipairs(rooms) do
+        local d = (r.center - myPos).Magnitude
+        if d < pD then pD = d; pIdx = i end
+    end
+    if not pIdx then return end
+
+    local baseNum = rooms[pIdx].num
+    local keep = {}
+    for offset = 0, DOOR_AHEAD do
+        local r = rooms[pIdx + offset]
+        if r then
+            local door = findDoor(r.model)
+            if door then
+                local label = "Door " .. (r.num or (baseNum and (baseNum + offset) or (pIdx + offset)))
+                trackDoor(door, label)
+                keep[door] = true
+            end
+        end
+    end
+
+    for door, d in pairs(trackedDoors) do
+        if not keep[door] or not alive(door) then
+            removeDoorESP(d)
+            trackedDoors[door] = nil
+        end
+    end
 end
 local function getMyPos()
     local ch = LP.Character
@@ -316,6 +436,7 @@ local function scanE()
             track(v, pos)
         end
     end
+    scanDoors()
 end
 
 scanE()
@@ -327,9 +448,7 @@ addConn(workspace.DescendantAdded:Connect(function(d)
             while tries < 5 and not tracked[d] and alive(d) do
                 task.wait(0.15)
                 tries = tries + 1
-                if matchEnt(d.Name) then
-                    track(d, getMyPos())
-                end
+                if matchEnt(d.Name) then track(d, getMyPos()) end
             end
         end)
     elseif d:IsA("BasePart") then
@@ -341,7 +460,11 @@ addConn(workspace.DescendantAdded:Connect(function(d)
 end))
 
 addConn(workspace.DescendantRemoving:Connect(function(d)
-    if d:IsA("Model") then untrack(d) end
+    if d:IsA("Model") then
+        untrack(d)
+        local de = trackedDoors[d]
+        if de then removeDoorESP(de); trackedDoors[d] = nil end
+    end
 end))
 
 local tick = 0
@@ -373,12 +496,23 @@ task.spawn(function()
                 end
             end
         end
+        for door, d in pairs(trackedDoors) do
+            if not alive(door) then
+                removeDoorESP(d)
+                trackedDoors[door] = nil
+            elseif not d.a or not d.a.Parent then
+                local na = getAnchor(door)
+                d.a = na
+                if na and d.bb then d.bb.Adornee = na end
+            end
+        end
         if tick % 30 == 0 then
             for _, v in ipairs(workspace:GetDescendants()) do
                 if v:IsA("Model") and not tracked[v] and matchEnt(v.Name) then
                     track(v, pos)
                 end
             end
+            scanDoors()
         end
     end
 end)
@@ -389,6 +523,8 @@ addConn(UIS.InputBegan:Connect(function(i, gp)
         enabled = not enabled
         for m, e in pairs(tracked) do removeE(e) end
         tracked = {}
+        for _, d in pairs(trackedDoors) do removeDoorESP(d) end
+        trackedDoors = {}
         if enabled then scanE() end
     elseif i.KeyCode == Enum.KeyCode.G then
         gammaOn = not gammaOn
@@ -402,6 +538,8 @@ _G.ShutdownESP = function()
     conns = {}
     for m, e in pairs(tracked) do removeE(e) end
     tracked = {}
+    for _, d in pairs(trackedDoors) do removeDoorESP(d) end
+    trackedDoors = {}
     restoreG()
     pcall(function() hlF:Destroy() end)
     pcall(function() bbF:Destroy() end)
