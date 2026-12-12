@@ -1,6 +1,3 @@
--- open2 | DOORS Floor 2 helper for MY OWN private map (test tool, not for other people's games)
--- Run:  loadstring(game:HttpGet("https://raw.githubusercontent.com/<user>/<repo>/main/open2.lua"))()
--- R = open / close menu.  Edit MONSTERS / EXCLUDE / ITEMS below with EXACT model names.
 local genv = (getgenv and getgenv()) or _G
 if genv.open2_unload then pcall(genv.open2_unload) end
 local running = true
@@ -11,15 +8,12 @@ local UserInputService  = game:GetService("UserInputService")
 local TweenService      = game:GetService("TweenService")
 local Lighting          = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService       = game:GetService("HttpService")
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 local LP = Players.LocalPlayer
 
--- ===== MONSTERS: exact model name (lowercase) -> label shown on screen =====
--- ONLY these exact names are matched. Nothing is guessed from part of a name.
--- A monster is not highlighted? Its real name is not in this table yet:
--- use "Log new models" / "Dump names" in the menu, then add it here.
-local MONSTERS = {
+local EXACT = {
     rushmoving         = "Rush",
     ambushmoving       = "Ambush",
     seekmoving         = "Seek",
@@ -36,9 +30,26 @@ local MONSTERS = {
     a120               = "A-120",
 }
 
--- exact names (lowercase) that must NEVER get ESP/highlight (Seek boss, room 200)
+local BASE = {
+    rush = "Rush", ambush = "Ambush", seek = "Seek", rust = "Rust",
+    figure = "Figure", grumble = "Grumble", giggle = "Giggle",
+    giggles = "Giggle", gloombat = "Gloombat", eyes = "Eyes",
+    dread = "Dread", halt = "Halt", dupe = "Dupe", snare = "Snare",
+    jeff = "Jeff", a60 = "A-60", a120 = "A-120",
+}
+
 local EXCLUDE = {
-    seekdem = true,
+    seekdem = true, seekdam = true, damseek = true,
+    figurepipe = true, pipefigure = true, figuepipe = true,
+    screech = true, timothy = true, spider = true, hide = true, louie = true,
+}
+
+local DECOR = {
+    "pipe","vent","duct","door","prop","decor","statue","painting","poster",
+    "sign","machine","generator","wire","cable","button","lever","switch",
+    "panel","monitor","screen","window","frame","column","pillar","ladder",
+    "rail","fence","gate","crate","barrel","shelf","cabinet","table","chair",
+    "lamp","plant","tree","rock",
 }
 
 local ITEMS = {
@@ -68,59 +79,81 @@ local SKIP_MODELS = { Assets = true, Door = true }
 local S = {
     MonESP = true,
     MonHL = true,
+    Tracers = false,
+    Dist = true,
+    DoorESP = true,
+    HideESP = false,
     ItemESP = true,
     ItemHL = true,
     AutoItems = true,
     Anchor = true,
-    DoorESP = true,
-    Gamma = true,
-    Dist = true,
-    Notify = true,
-    Instant = false,
     Floor2Only = true,
+    Gamma = true,
+    Notify = true,
+    AlertInfo = true,
     Flash = false,
-    Jitter = false,
-    LogNew = false,
-    FpsCap = 60,
-    Tracers = false,
-    Direction = true,
-    HideESP = false,
-    EspScale = 1,
+    Instant = false,
+    TextSize = 17,
+    UIScale = "Medium",
+    MenuKey = "T",
 }
 
--- config: saved to open2_config.json (needs writefile/readfile; silently skipped if the executor has none)
-local HttpService = game:GetService("HttpService")
-local CFG_FILE = "open2_config.json"
-
-local function saveConfig()
-    if not running or not writefile then return end
-    pcall(function()
-        local data = {}
-        for k, v in pairs(S) do data[k] = v end
-        writefile(CFG_FILE, HttpService:JSONEncode(data))
-    end)
-end
-
-local function loadConfig()
-    if not (isfile and readfile) then return end
-    local ok, data = pcall(function()
-        if isfile(CFG_FILE) then return HttpService:JSONDecode(readfile(CFG_FILE)) end
-    end)
-    if ok and type(data) == "table" then
-        for k, v in pairs(data) do
-            if S[k] ~= nil and type(S[k]) == type(v) then S[k] = v end
-        end
-    end
-end
-loadConfig()
+local DEFAULTS = {}
+for k, v in pairs(S) do DEFAULTS[k] = v end
 
 local MAX_HL = 30
 local DOOR_OFFSET = 1
 local HEAD_SCALE = 1.25
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
-local DARK = Color3.fromRGB(24, 24, 24)
-local GREY = Color3.fromRGB(140, 140, 140)
+local GREY = Color3.fromRGB(150, 150, 150)
+local C_BG = Color3.fromRGB(12, 12, 12)
+local C_SIDE = Color3.fromRGB(17, 17, 17)
+local C_ROW = Color3.fromRGB(22, 22, 22)
+local C_LINE = Color3.fromRGB(44, 44, 44)
+local C_SEL = Color3.fromRGB(38, 38, 38)
+local C_OFF = Color3.fromRGB(48, 48, 48)
+
+local CONFIG_FILE = "open2_config.json"
+local fsOk = type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
+
+local function loadConfig()
+    if not fsOk then return false end
+    local ok, data = pcall(function()
+        if isfile(CONFIG_FILE) then
+            return HttpService:JSONDecode(readfile(CONFIG_FILE))
+        end
+    end)
+    if ok and type(data) == "table" then
+        for k, v in pairs(data) do
+            if S[k] ~= nil and type(S[k]) == type(v) then S[k] = v end
+        end
+        local kok, kc = pcall(function() return Enum.KeyCode[S.MenuKey] end)
+        if not (kok and kc) then S.MenuKey = "T" end
+        return true
+    end
+    return false
+end
+
+local function saveConfig()
+    if not fsOk then return false end
+    local ok = pcall(function()
+        writefile(CONFIG_FILE, HttpService:JSONEncode(S))
+    end)
+    return ok
+end
+
+local saveQueued = false
+local function scheduleSave()
+    if saveQueued or not fsOk then return end
+    saveQueued = true
+    task.delay(0.8, function()
+        saveQueued = false
+        if running then saveConfig() end
+    end)
+end
+
+loadConfig()
 
 local conns = {}
 local function connect(sig, fn)
@@ -173,10 +206,39 @@ local function getAnchor(m)
     return m:FindFirstChildWhichIsA("BasePart", true)
 end
 
+local function hasDecor(rest)
+    for i = 1, #DECOR do
+        if string.find(rest, DECOR[i], 1, true) then return true end
+    end
+    return false
+end
+
+local classifyCache = {}
 local function classify(name)
+    local c = classifyCache[name]
+    if c ~= nil then return c or nil end
+    local res = false
     local lower = string.lower(name)
-    if EXCLUDE[lower] then return nil end
-    return MONSTERS[lower]
+    if not EXCLUDE[lower] then
+        res = EXACT[lower] or false
+        if not res then
+            local word = name:match("^%u[%l%d]*")
+            if word then
+                local d = BASE[string.lower(word)]
+                if d and not hasDecor(lower:sub(#word + 1)) then res = d end
+            end
+        end
+    end
+    classifyCache[name] = res
+    return res or nil
+end
+
+local function humanize(name)
+    return (name:gsub("(%l)(%u)", "%1 %2"))
+end
+
+local function chunkSize()
+    return S.Flash and 250 or 500
 end
 
 local gui = Instance.new("ScreenGui")
@@ -212,13 +274,13 @@ local function dismissNote(n)
     t.Completed:Connect(function() n.frame:Destroy() end)
 end
 
-local function notify(text, key)
+local function notify(msg, key)
     if not S.Notify then return end
-    key = key or text
+    key = key or msg
     local n = liveNotes[key]
     if n and not n.dead then
         n.count = n.count + 1
-        n.label.Text = text .. "  x" .. n.count
+        n.label.Text = msg .. "  x" .. n.count
         n.expire = os.clock() + 3.5
         return
     end
@@ -256,7 +318,7 @@ local function notify(text, key)
     lb.TextSize = 16
     lb.TextColor3 = WHITE
     lb.TextXAlignment = Enum.TextXAlignment.Left
-    lb.Text = text
+    lb.Text = msg
     lb.Parent = f
 
     TweenService:Create(f, TweenInfo.new(0.25), { GroupTransparency = 0 }):Play()
@@ -271,11 +333,32 @@ local function notify(text, key)
     end)
 end
 
+local function describe(part)
+    local cam = workspace.CurrentCamera
+    if not cam or not part then return "" end
+    local v = part.Position - cam.CFrame.Position
+    local rel = cam.CFrame:VectorToObjectSpace(v)
+    local ang = math.deg(math.atan2(rel.X, -rel.Z))
+    local dir
+    if math.abs(ang) <= 45 then
+        dir = "ahead"
+    elseif math.abs(ang) >= 135 then
+        dir = "behind"
+    elseif ang > 0 then
+        dir = "right"
+    else
+        dir = "left"
+    end
+    return dir .. ", " .. math.floor(v.Magnitude) .. "m"
+end
 local tracked = {}
 local heads = {}
+local doors = {}
 local reconcile
 
-local espLabels = setmetatable({}, { __mode = "k" })
+local tracerFolder = Instance.new("Folder")
+tracerFolder.Name = "Tracers"
+tracerFolder.Parent = gui
 
 local function makeBillboard(adornee, text, size)
     local bb = Instance.new("BillboardGui")
@@ -291,13 +374,26 @@ local function makeBillboard(adornee, text, size)
     lb.BackgroundTransparency = 1
     lb.Size = UDim2.fromScale(1, 1)
     lb.Font = Enum.Font.Nunito
-    espLabels[lb] = size
-    lb.TextSize = math.floor(size * S.EspScale + 0.5)
+    lb.TextSize = size
     lb.TextColor3 = WHITE
     lb.TextStrokeTransparency = 0.35
     lb.Text = text
     lb.Parent = bb
     return bb, lb
+end
+
+local function labelSize(kind)
+    if kind == "item" or kind == "hide" then return S.TextSize - 3 end
+    return S.TextSize
+end
+
+local function applyTextSize()
+    for _, e in pairs(tracked) do
+        if e.label then e.label.TextSize = labelSize(e.kind) end
+    end
+    for _, d in pairs(doors) do
+        d.label.TextSize = S.TextSize - 2
+    end
 end
 
 local function destroyHead(e)
@@ -317,8 +413,7 @@ local function removeEntry(m)
     if e.hl then e.hl:Destroy() end
     if e.bb then e.bb:Destroy() end
     if e.sb then e.sb:Destroy() end
-    if e.line then e.line:Destroy() end
-    if e.arrow then e.arrow:Destroy() end
+    if e.tracer then e.tracer:Destroy() end
     reconcile()
 end
 
@@ -384,7 +479,7 @@ local function wants(e)
     elseif e.kind == "item" then
         return S.ItemHL, S.ItemESP
     elseif e.kind == "hide" then
-        return S.HideESP, S.HideESP
+        return false, S.HideESP
     end
     return S.Anchor, S.Anchor
 end
@@ -452,7 +547,7 @@ local function addEntry(m, kind, display)
         hl.Parent = holder
         e.hl = hl
 
-        e.bb, e.label = makeBillboard(anchor, display, (kind == "item" or kind == "hide") and 14 or 17)
+        e.bb, e.label = makeBillboard(anchor, display, labelSize(kind))
 
         e.conn = m.AncestryChanged:Connect(function()
             if not m:IsDescendantOf(workspace) then removeEntry(m) end
@@ -460,7 +555,11 @@ local function addEntry(m, kind, display)
 
         if kind == "mon" then updateHead(m, e) end
         reconcile()
-        if kind == "mon" then notify(display .. " spawned", display) end
+        if kind == "mon" then
+            local msg = display .. " spawned"
+            if S.AlertInfo then msg = msg .. " - " .. describe(anchor) end
+            notify(msg, display)
+        end
     end
 
     local a = getAnchor(m)
@@ -488,8 +587,6 @@ local function addEntry(m, kind, display)
         end)
     end
 end
-
-local doors = {}
 
 local function removeDoor(room)
     local d = doors[room]
@@ -527,101 +624,53 @@ local function trackDoor(room)
         if not door or doors[room] then return end
         local anchor = getAnchor(door)
         if not anchor then return end
-        local bb = makeBillboard(anchor, "Door " .. (n + DOOR_OFFSET), 15)
+        local bb, lb = makeBillboard(anchor, "Door " .. (n + DOOR_OFFSET), S.TextSize - 2)
         bb.StudsOffset = Vector3.new(0, 4, 0)
         bb.Enabled = S.DoorESP
-        doors[room] = { bb = bb }
+        doors[room] = { bb = bb, label = lb }
     end)
 end
 
 local function setDoorsVisible()
     for _, d in pairs(doors) do d.bb.Enabled = S.DoorESP end
 end
-
--- ===== world + performance: Gamma and Flash share ONE snapshot, so they never fight =====
-local origL
-local curF2 = true
-local savedEn      = setmetatable({}, { __mode = "k" })  -- original Enabled of lights / effects we switched off
-local savedShadows = setmetatable({}, { __mode = "k" })  -- original Light.Shadows
-local savedCast    = setmetatable({}, { __mode = "k" })  -- original BasePart.CastShadow
-local savedFx      = setmetatable({}, { __mode = "k" })  -- Lighting post effects / atmosphere
+local origL, origF, origQuality, flashSky, flashClouds
+local savedLights  = setmetatable({}, { __mode = "k" })
+local savedFx      = setmetatable({}, { __mode = "k" })
+local flashFx      = setmetatable({}, { __mode = "k" })
+local flashShadow  = setmetatable({}, { __mode = "k" })
+local flashObjs    = setmetatable({}, { __mode = "k" })
 local savedPrompts = setmetatable({}, { __mode = "k" })
-local savedSky     = {}                                  -- strong refs on purpose (they have no parent while removed)
-local savedMisc    = {}
 
-local LIGHT_CLASS = { PointLight = true, SpotLight = true, SurfaceLight = true }
-local HEAVY_LIGHT = { SpotLight = true, SurfaceLight = true }
-local FX_CLASS = { ParticleEmitter = true, Trail = true, Beam = true, Smoke = true, Sparkles = true, Fire = true }
-local GAMMA_FX = { BloomEffect = true, SunRaysEffect = true, BlurEffect = true, ColorCorrectionEffect = true, DepthOfFieldEffect = true }
-local FLASH_FX = { BloomEffect = true, SunRaysEffect = true, BlurEffect = true, DepthOfFieldEffect = true }
-local FPS_STEPS = { 30, 45, 60, 90, 120, 144 }
-
-local function refreshF2() curF2 = isFloor2() end
-
-local function wantOff(c)
-    if S.Gamma and curF2 and (LIGHT_CLASS[c] or c == "Fire") then return true end
-    if S.Flash and (HEAVY_LIGHT[c] or FX_CLASS[c]) then return true end
-    return false
+local function lightsOff()
+    return (S.Gamma and isFloor2()) or S.Flash
 end
 
--- brings ONE instance in line with the current Gamma / Flash state (turns things off, or restores them)
-local function syncInst(v)
-    local c = v.ClassName
-    if LIGHT_CLASS[c] or FX_CLASS[c] then
-        if wantOff(c) then
-            if savedEn[v] == nil then savedEn[v] = v.Enabled end
-            if v.Enabled then pcall(function() v.Enabled = false end) end
-        elseif savedEn[v] ~= nil then
-            local en = savedEn[v]
-            savedEn[v] = nil
-            pcall(function() v.Enabled = en end)
-        end
-        if LIGHT_CLASS[c] then
-            if S.Flash then
-                if savedShadows[v] == nil then savedShadows[v] = v.Shadows end
-                if v.Shadows then pcall(function() v.Shadows = false end) end
-            elseif savedShadows[v] ~= nil then
-                local sh = savedShadows[v]
-                savedShadows[v] = nil
-                pcall(function() v.Shadows = sh end)
-            end
-        end
-    elseif S.Flash then
-        if v:IsA("BasePart") then
-            if savedCast[v] == nil then savedCast[v] = v.CastShadow end
-            if v.CastShadow then v.CastShadow = false end
-        end
-    elseif savedCast[v] ~= nil then
-        local cs = savedCast[v]
-        savedCast[v] = nil
-        pcall(function() v.CastShadow = cs end)
+local function killLight(v)
+    if savedLights[v] == nil and (v:IsA("Light") or v:IsA("Fire")) then
+        savedLights[v] = v.Enabled
+        pcall(function() v.Enabled = false end)
     end
 end
 
--- everything we ever changed is in the saved tables, so restoring never needs a full workspace scan
-local function syncSaved()
-    for v in pairs(savedEn) do pcall(syncInst, v) end
-    for v in pairs(savedShadows) do pcall(syncInst, v) end
-    for v in pairs(savedCast) do pcall(syncInst, v) end
+local function restoreLights()
+    for v, en in pairs(savedLights) do
+        if v.Parent then pcall(function() v.Enabled = en end) end
+        savedLights[v] = nil
+    end
 end
 
-local sweepToken = 0
-local function sweepWorld()
-    sweepToken = sweepToken + 1
-    local token = sweepToken
-    refreshF2()
+local function sweepLights()
     local n = 0
     for _, d in ipairs(workspace:GetDescendants()) do
-        if not running or token ~= sweepToken then return end
-        pcall(syncInst, d)
+        if not lightsOff() then return end
+        killLight(d)
         n = n + 1
-        if n % 600 == 0 then task.wait() end
+        if n % chunkSize() == 0 then task.wait() end
     end
 end
 
-local function applyLighting()
-    local g = S.Gamma and curF2
-    if not (g or S.Flash) then return end
+local function applyGamma()
     if not origL then
         origL = {
             Brightness = Lighting.Brightness, ClockTime = Lighting.ClockTime,
@@ -630,39 +679,29 @@ local function applyLighting()
             OutdoorAmbient = Lighting.OutdoorAmbient,
             ExposureCompensation = Lighting.ExposureCompensation,
         }
-        pcall(function() origL.ShadowSoftness = Lighting.ShadowSoftness end)
     end
-    if g then
-        Lighting.Brightness = 2
-        Lighting.ClockTime = 14
-        Lighting.FogStart = 1e6
-        Lighting.FogEnd = 1e7
-        Lighting.GlobalShadows = false
-        Lighting.Ambient = Color3.fromRGB(200, 200, 200)
-        Lighting.OutdoorAmbient = Color3.fromRGB(210, 210, 210)
-        Lighting.ExposureCompensation = 0.4
-    end
-    if S.Flash then
-        Lighting.GlobalShadows = false
-        pcall(function() Lighting.ShadowSoftness = 0 end)
-    end
+    Lighting.Brightness = 2
+    Lighting.ClockTime = 14
+    Lighting.FogStart = 1e6
+    Lighting.FogEnd = 1e7
+    Lighting.GlobalShadows = false
+    Lighting.Ambient = Color3.fromRGB(200, 200, 200)
+    Lighting.OutdoorAmbient = Color3.fromRGB(210, 210, 210)
+    Lighting.ExposureCompensation = 0.4
     for _, v in ipairs(Lighting:GetChildren()) do
-        local c = v.ClassName
-        if c == "Atmosphere" then
+        if v:IsA("Atmosphere") then
             if savedFx[v] == nil then savedFx[v] = { d = v.Density, h = v.Haze } end
-            v.Density = S.Flash and 0 or 0.05
+            v.Density = 0.05
             v.Haze = 0
-        elseif (g and GAMMA_FX[c]) or (S.Flash and FLASH_FX[c]) then
+        elseif v:IsA("BloomEffect") or v:IsA("SunRaysEffect") or v:IsA("BlurEffect")
+            or v:IsA("ColorCorrectionEffect") or v:IsA("DepthOfFieldEffect") then
             if savedFx[v] == nil then savedFx[v] = { e = v.Enabled } end
             v.Enabled = false
-        elseif c == "Sky" and S.Flash then
-            savedSky[#savedSky + 1] = v
-            v.Parent = nil
         end
     end
 end
 
-local function restoreLighting()
+local function restoreGamma()
     if origL then
         for k, v in pairs(origL) do pcall(function() Lighting[k] = v end) end
         origL = nil
@@ -676,131 +715,148 @@ local function restoreLighting()
         end
         savedFx[v] = nil
     end
-    for i = #savedSky, 1, -1 do
-        local sk = savedSky[i]
-        savedSky[i] = nil
-        pcall(function() sk.Parent = Lighting end)
+end
+
+local function setGamma(on)
+    if on then
+        if isFloor2() then
+            applyGamma()
+            task.spawn(sweepLights)
+        end
+    else
+        restoreGamma()
+        if not lightsOff() then restoreLights() end
     end
 end
 
-local refreshWorld
-refreshWorld = function()
-    refreshF2()
-    restoreLighting()
-    applyLighting()
-    syncSaved()
-    if S.Gamma or S.Flash then sweepWorld() end
+local function flashObject(inst)
+    if inst:IsA("BasePart") then
+        if inst.CastShadow and flashShadow[inst] == nil then
+            flashShadow[inst] = true
+            inst.CastShadow = false
+        end
+    elseif inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Smoke") or inst:IsA("Sparkles") then
+        if flashObjs[inst] == nil then
+            flashObjs[inst] = inst.Enabled
+            inst.Enabled = false
+        end
+    end
 end
 
--- Flash: stop character animations (hooked, so the game cannot restart them while Flash is on)
-local animConns = {}
-local playerAddedConn
-
-local function hookAnimator(an)
-    if animConns[an] then return end
+local function setQuality(low)
     pcall(function()
-        for _, t in ipairs(an:GetPlayingAnimationTracks()) do t:Stop(0) end
-    end)
-    animConns[an] = an.AnimationPlayed:Connect(function(track)
-        if S.Flash then pcall(function() track:Stop(0) end) end
-    end)
-end
-
-local function hookCharacter(char)
-    if animConns[char] then return end
-    for _, d in ipairs(char:GetDescendants()) do
-        if d:IsA("Animator") then hookAnimator(d) end
-    end
-    animConns[char] = char.DescendantAdded:Connect(function(d)
-        if d:IsA("Animator") then hookAnimator(d) end
-    end)
-end
-
-local function hookPlayer(p)
-    if animConns[p] then return end
-    if p.Character then hookCharacter(p.Character) end
-    animConns[p] = p.CharacterAdded:Connect(hookCharacter)
-end
-
-local function setAnimations(on)
-    if on then
-        for _, p in ipairs(Players:GetPlayers()) do hookPlayer(p) end
-        if not playerAddedConn then playerAddedConn = Players.PlayerAdded:Connect(hookPlayer) end
-    else
-        if playerAddedConn then
-            playerAddedConn:Disconnect()
-            playerAddedConn = nil
+        local r = settings().Rendering
+        if low then
+            if origQuality == nil then origQuality = r.QualityLevel end
+            r.QualityLevel = Enum.QualityLevel.Level01
+        elseif origQuality ~= nil then
+            r.QualityLevel = origQuality
+            origQuality = nil
         end
-        for k, c in pairs(animConns) do
-            pcall(function() c:Disconnect() end)
-            animConns[k] = nil
-        end
-    end
+    end)
 end
 
--- Flash: engine-side savings (render quality, terrain decoration / water waves)
-local function applyFlashMisc(on)
+local function applyFlash()
+    if not origF then
+        origF = { GlobalShadows = Lighting.GlobalShadows }
+        pcall(function() origF.ShadowSoftness = Lighting.ShadowSoftness end)
+        pcall(function() origF.EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale end)
+        pcall(function() origF.EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale end)
+    end
+    Lighting.GlobalShadows = false
+    pcall(function() Lighting.ShadowSoftness = 0 end)
+    pcall(function() Lighting.EnvironmentDiffuseScale = 0 end)
+    pcall(function() Lighting.EnvironmentSpecularScale = 0 end)
+    for _, v in ipairs(Lighting:GetChildren()) do
+        if v:IsA("Sky") then
+            if not flashSky then
+                flashSky = { inst = v, parent = v.Parent }
+                v.Parent = nil
+            end
+        elseif v:IsA("Atmosphere") then
+            if flashFx[v] == nil then flashFx[v] = { d = v.Density, h = v.Haze } end
+            v.Density = 0
+            v.Haze = 0
+        elseif v:IsA("BloomEffect") or v:IsA("SunRaysEffect") or v:IsA("BlurEffect")
+            or v:IsA("ColorCorrectionEffect") or v:IsA("DepthOfFieldEffect") then
+            if flashFx[v] == nil then flashFx[v] = { e = v.Enabled } end
+            v.Enabled = false
+        end
+    end
     local terrain = workspace:FindFirstChildOfClass("Terrain")
-    if on then
-        if savedMisc.q == nil then pcall(function() savedMisc.q = settings().Rendering.QualityLevel end) end
-        pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
-        if terrain then
-            if savedMisc.deco == nil then pcall(function() savedMisc.deco = terrain.Decoration end) end
-            if savedMisc.wave == nil then pcall(function() savedMisc.wave = terrain.WaterWaveSize end) end
-            pcall(function() terrain.Decoration = false end)
-            pcall(function() terrain.WaterWaveSize = 0 end)
-        end
-    else
-        if savedMisc.q ~= nil then
-            local q = savedMisc.q
-            savedMisc.q = nil
-            pcall(function() settings().Rendering.QualityLevel = q end)
-        end
-        if terrain then
-            if savedMisc.deco ~= nil then
-                local d = savedMisc.deco
-                savedMisc.deco = nil
-                pcall(function() terrain.Decoration = d end)
-            end
-            if savedMisc.wave ~= nil then
-                local w = savedMisc.wave
-                savedMisc.wave = nil
-                pcall(function() terrain.WaterWaveSize = w end)
+    local cl = terrain and terrain:FindFirstChildOfClass("Clouds")
+    if cl and not flashClouds then
+        flashClouds = { inst = cl, en = cl.Enabled }
+        cl.Enabled = false
+    end
+end
+
+local function stopOtherAnimations()
+    for _, pl in ipairs(Players:GetPlayers()) do
+        if pl ~= LP and pl.Character then
+            local hum = pl.Character:FindFirstChildOfClass("Humanoid")
+            local an = hum and hum:FindFirstChildOfClass("Animator")
+            if an then
+                for _, tr in ipairs(an:GetPlayingAnimationTracks()) do
+                    pcall(function() tr:Stop(0) end)
+                end
             end
         end
     end
+end
+
+local function sweepFlash()
+    local n = 0
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if not S.Flash then return end
+        flashObject(d)
+        n = n + 1
+        if n % chunkSize() == 0 then task.wait() end
+    end
+end
+
+local function restoreFlash()
+    if origF then
+        for k, v in pairs(origF) do pcall(function() Lighting[k] = v end) end
+        origF = nil
+    end
+    if flashSky then
+        pcall(function() flashSky.inst.Parent = flashSky.parent end)
+        flashSky = nil
+    end
+    if flashClouds then
+        pcall(function() flashClouds.inst.Enabled = flashClouds.en end)
+        flashClouds = nil
+    end
+    for v, s in pairs(flashFx) do
+        if v.Parent then
+            pcall(function()
+                if s.d then v.Density = s.d; v.Haze = s.h end
+                if s.e ~= nil then v.Enabled = s.e end
+            end)
+        end
+        flashFx[v] = nil
+    end
+    for p in pairs(flashShadow) do
+        if p.Parent then pcall(function() p.CastShadow = true end) end
+        flashShadow[p] = nil
+    end
+    for o, en in pairs(flashObjs) do
+        if o.Parent then pcall(function() o.Enabled = en end) end
+        flashObjs[o] = nil
+    end
+    setQuality(false)
 end
 
 local function setFlash(on)
-    setAnimations(on)
-    applyFlashMisc(on)
-    refreshWorld()
-end
-
--- Reduce frame rate jitter: stable FPS cap + engine frame-rate manager off.
--- Depends on the executor (setfpscap); it cannot fix hitches caused by the game's own scripts.
-local function applyJitter()
-    if S.Jitter then
-        if savedMisc.fps == nil and getfpscap then
-            pcall(function() savedMisc.fps = getfpscap() end)
-        end
-        if setfpscap then
-            pcall(setfpscap, S.FpsCap)
-        else
-            notify("This executor has no setfpscap", "nofps")
-        end
-        if savedMisc.frm == nil then
-            pcall(function() savedMisc.frm = settings().Rendering.EnableFRM end)
-        end
-        pcall(function() settings().Rendering.EnableFRM = false end)
+    if on then
+        applyFlash()
+        setQuality(true)
+        task.spawn(sweepLights)
+        task.spawn(sweepFlash)
     else
-        if setfpscap then pcall(setfpscap, savedMisc.fps or 0) end
-        savedMisc.fps = nil
-        if savedMisc.frm ~= nil then
-            local f = savedMisc.frm
-            savedMisc.frm = nil
-            pcall(function() settings().Rendering.EnableFRM = f end)
-        end
+        restoreFlash()
+        if not lightsOff() then restoreLights() end
     end
 end
 
@@ -822,101 +878,34 @@ local function sweepPrompts(restore)
             end
         end
         n = n + 1
-        if n % 600 == 0 then task.wait() end
+        if n % chunkSize() == 0 then task.wait() end
     end
 end
 
 local function tryPromptItem(p)
-    if not PICK[string.lower(p.ActionText)] then return end
     if not isFloor2() or not inCurrentRooms(p) then return end
     local m = p:FindFirstAncestorOfClass("Model")
     if not m or tracked[m] or SKIP_MODELS[m.Name] then return end
     if classify(m.Name) or ANCHORS[m.Name] then return end
     if m.Parent == workspace:FindFirstChild("CurrentRooms") then return end
     if #m:GetDescendants() > 80 then return end
-    addEntry(m, "item", ITEMS[m.Name] or (m.Name:gsub("(%l)(%u)", "%1 %2")))
+    addEntry(m, "item", ITEMS[m.Name] or humanize(m.Name))
 end
 
--- hiding spots (wardrobe, bed, locker...) are found by their ProximityPrompt with ActionText "Hide"
 local function tryPromptHide(p)
-    if string.lower(p.ActionText) ~= "hide" then return end
-    if not isFloor2() or not inCurrentRooms(p) then return end
+    if not inCurrentRooms(p) then return end
     local m = p:FindFirstAncestorOfClass("Model")
     if not m or tracked[m] or SKIP_MODELS[m.Name] then return end
+    if classify(m.Name) or ANCHORS[m.Name] or ITEMS[m.Name] then return end
     if m.Parent == workspace:FindFirstChild("CurrentRooms") then return end
-    addEntry(m, "hide", (m.Name:gsub("(%l)(%u)", "%1 %2")))
-end
-
-local loggedNames = {}
-local function logNew(m)
-    local n = m.Name
-    if loggedNames[n] or MONSTERS[string.lower(n)] or ITEMS[n] or SKIP_MODELS[n] then return end
-    if Players:GetPlayerFromCharacter(m) then return end
-    local p = m.Parent
-    local cr = workspace:FindFirstChild("CurrentRooms")
-    if p == workspace or (cr and p and p.Parent == cr) then
-        loggedNames[n] = true
-        print("[open2] new model: " .. n .. "   (parent: " .. p.Name .. ")")
-        notify("New model: " .. n, "log_" .. n)
-    end
-end
-
--- lists real model names so you can fill MONSTERS / ITEMS with exact names
-local function dumpNames()
-    local cr = workspace:FindFirstChild("CurrentRooms")
-    local seenMon, rootN, roomN, promptN = {}, {}, {}, {}
-    local function bump(t, k) t[k] = (t[k] or 0) + 1 end
-    local count = 0
-    for _, d in ipairs(workspace:GetDescendants()) do
-        if d:IsA("Model") then
-            if not Players:GetPlayerFromCharacter(d) then
-                local nm = d.Name
-                local lower = string.lower(nm)
-                if MONSTERS[lower] and not EXCLUDE[lower] then
-                    bump(seenMon, nm)
-                elseif not (MONSTERS[lower] or ITEMS[nm] or SKIP_MODELS[nm]) then
-                    local p = d.Parent
-                    if p == workspace then
-                        bump(rootN, nm)
-                    elseif cr and p and p.Parent == cr then
-                        bump(roomN, nm)
-                    end
-                end
-            end
-        elseif d:IsA("ProximityPrompt") then
-            local m = d:FindFirstAncestorOfClass("Model")
-            if m and not (MONSTERS[string.lower(m.Name)] or ITEMS[m.Name] or SKIP_MODELS[m.Name]) then
-                bump(promptN, m.Name)
-            end
-        end
-        count = count + 1
-        if count % 600 == 0 then task.wait() end
-    end
-    local out = { "== open2 name dump ==" }
-    local function section(title, t)
-        local names = {}
-        for k in pairs(t) do names[#names + 1] = k end
-        table.sort(names)
-        out[#out + 1] = ""
-        out[#out + 1] = title .. " (" .. #names .. ")"
-        for i = 1, math.min(#names, 120) do
-            out[#out + 1] = "  " .. names[i] .. "  x" .. t[names[i]]
-        end
-    end
-    section("[matched monsters present now]", seenMon)
-    section("[unmatched models at workspace root - possible monsters]", rootN)
-    section("[unmatched models directly inside rooms - possible monsters]", roomN)
-    section("[unmatched models with a prompt - possible items]", promptN)
-    local text = table.concat(out, "\n")
-    print(text)
-    if setclipboard then pcall(setclipboard, text) end
-    notify("Dump done: F9 console" .. (setclipboard and " + clipboard" or ""), "dump")
+    if #m:GetDescendants() > 300 then return end
+    addEntry(m, "hide", humanize(m.Name))
 end
 
 local function handle(inst)
+    if S.Flash then flashObject(inst) end
     if inst:IsA("Model") then
         local n = inst.Name
-        if S.LogNew then logNew(inst) end
         local mon = classify(n)
         if mon then
             addEntry(inst, "mon", mon)
@@ -931,10 +920,14 @@ local function handle(inst)
         if it and isFloor2() and inCurrentRooms(inst) then addEntry(inst, "item", it) end
     elseif inst:IsA("ProximityPrompt") then
         setPrompt(inst)
-        if S.AutoItems then tryPromptItem(inst) end
-        tryPromptHide(inst)
-    elseif S.Gamma or S.Flash then
-        syncInst(inst)
+        local a = string.lower(inst.ActionText)
+        if S.AutoItems and PICK[a] then
+            tryPromptItem(inst)
+        elseif S.HideESP and a == "hide" then
+            tryPromptHide(inst)
+        end
+    elseif inst:IsA("Light") or inst:IsA("Fire") then
+        if lightsOff() then killLight(inst) end
     end
 end
 
@@ -967,19 +960,19 @@ local function fullSweep()
     for _, d in ipairs(workspace:GetDescendants()) do
         handle(d)
         n = n + 1
-        if n % 500 == 0 then task.wait() end
+        if n % chunkSize() == 0 then task.wait() end
     end
 end
 task.spawn(fullSweep)
-
-local a1, a2, a3 = 0, 0, 0
+local a1, a2, a3, a4 = 0, 0, 0, 0
 local wasF2 = false
+local tracersShown = false
 
 connect(RunService.Heartbeat, function(dt)
-    a1, a2, a3 = a1 + dt, a2 + dt, a3 + dt
+    a1, a2, a3, a4 = a1 + dt, a2 + dt, a3 + dt, a4 + dt
     local cam = workspace.CurrentCamera
 
-    if a1 >= 0.1 then
+    if a1 >= (S.Flash and 0.25 or 0.1) then
         a1 = 0
         local pos = cam and cam.CFrame.Position
         for m, e in pairs(tracked) do
@@ -993,16 +986,16 @@ connect(RunService.Heartbeat, function(dt)
                         e.bb.Adornee = na
                     end
                 end
-                if pos and e.label and e.bb.Enabled then
+                if pos then
                     e.dist = (part.Position - pos).Magnitude
-                    local d = math.floor(e.dist)
-                    if d ~= e.lastD or e.lastShow ~= S.Dist then
-                        e.lastD = d
-                        e.lastShow = S.Dist
-                        e.label.Text = S.Dist and (e.name .. "  [" .. d .. "m]") or e.name
+                    if e.label and e.bb.Enabled then
+                        local d = math.floor(e.dist)
+                        if d ~= e.lastD or e.lastShow ~= S.Dist then
+                            e.lastD = d
+                            e.lastShow = S.Dist
+                            e.label.Text = S.Dist and (e.name .. "  [" .. d .. "m]") or e.name
+                        end
                     end
-                elseif pos then
-                    e.dist = (part.Position - pos).Magnitude
                 end
             end
         end
@@ -1018,371 +1011,677 @@ connect(RunService.Heartbeat, function(dt)
 
     if a3 >= 0.3 then
         a3 = 0
-        refreshF2()
-        if curF2 ~= wasF2 then
-            wasF2 = curF2
-            task.spawn(refreshWorld)
-        elseif (S.Gamma and curF2) or S.Flash then
-            applyLighting()
+        local f2 = isFloor2()
+        if S.Gamma and f2 then
+            applyGamma()
+            if not wasF2 then task.spawn(sweepLights) end
+        end
+        wasF2 = f2
+    end
+
+    if a4 >= 1 then
+        a4 = 0
+        if S.Flash then
+            applyFlash()
+            stopOtherAnimations()
         end
     end
 end)
 
-local layer = Instance.new("Frame")
-layer.Name = "Layer"
-layer.Size = UDim2.fromScale(1, 1)
-layer.BackgroundTransparency = 1
-layer.ZIndex = 0
-layer.Parent = gui
-
-local DIR_RANGE = 150
-
-local function applyEspScale()
-    for lb, base in pairs(espLabels) do
-        pcall(function() lb.TextSize = math.floor(base * S.EspScale + 0.5) end)
-    end
-end
-
-local function makeLine()
-    local f = Instance.new("Frame")
-    f.AnchorPoint = Vector2.new(0.5, 0.5)
-    f.BackgroundColor3 = WHITE
-    f.BackgroundTransparency = 0.3
-    f.BorderSizePixel = 0
-    f.Visible = false
-    f.Parent = layer
-    return f
-end
-
-local function makeArrow()
-    local f = Instance.new("Frame")
-    f.AnchorPoint = Vector2.new(0.5, 0.5)
-    f.Size = UDim2.fromOffset(140, 44)
-    f.BackgroundTransparency = 1
-    f.Visible = false
-    f.Parent = layer
-
-    local a = Instance.new("TextLabel")
-    a.AnchorPoint = Vector2.new(0.5, 0)
-    a.Position = UDim2.new(0.5, 0, 0, 0)
-    a.Size = UDim2.fromOffset(24, 24)
-    a.BackgroundTransparency = 1
-    a.Font = Enum.Font.GothamBold
-    a.Text = "^"
-    a.TextColor3 = WHITE
-    a.TextSize = 26
-    a.Parent = f
-
-    local t = Instance.new("TextLabel")
-    t.Position = UDim2.fromOffset(0, 24)
-    t.Size = UDim2.new(1, 0, 0, 18)
-    t.BackgroundTransparency = 1
-    t.Font = Enum.Font.Nunito
-    t.TextColor3 = WHITE
-    t.TextStrokeTransparency = 0.35
-    t.TextSize = 14
-    t.Parent = f
-    return f, a, t
-end
-
--- tracers: line from bottom-center to each monster on screen
--- danger direction: arrow + name at the screen edge for monsters that are NOT on screen (left / right / behind)
-local function updateOverlay()
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    local doT, doD = S.Tracers, S.Direction
-    local vs = cam.ViewportSize
-    local camPos = cam.CFrame.Position
-    for _, e in pairs(tracked) do
-        if e.kind == "mon" then
-            local part = e.part
-            if (doT or doD) and part and e.hl and part.Parent then
-                local pos = part.Position
-                local vp, onScreen = cam:WorldToViewportPoint(pos)
-                if doT and onScreen then
-                    local line = e.line
-                    if not line then
-                        line = makeLine()
-                        e.line = line
-                    end
-                    local ox, oy = vs.X / 2, vs.Y
-                    local dx, dy = vp.X - ox, vp.Y - oy
-                    line.Position = UDim2.fromOffset(ox + dx / 2, oy + dy / 2)
-                    line.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), 2)
-                    line.Rotation = math.deg(math.atan2(dy, dx))
-                    line.Visible = true
-                elseif e.line then
-                    e.line.Visible = false
-                end
-                local dist = (pos - camPos).Magnitude
-                if doD and not onScreen and dist <= DIR_RANGE then
-                    if not e.arrow then
-                        e.arrow, e.arrowA, e.arrowT = makeArrow()
-                    end
-                    local rel = cam.CFrame:PointToObjectSpace(pos)
-                    local ang = math.atan2(rel.X, -rel.Z)
-                    local rx = math.max(60, vs.X / 2 - 80)
-                    local ry = math.max(60, vs.Y / 2 - 80)
-                    e.arrow.Position = UDim2.fromOffset(vs.X / 2 + math.sin(ang) * rx, vs.Y / 2 - math.cos(ang) * ry)
-                    e.arrowA.Rotation = math.deg(ang)
-                    local txt = e.name .. "  " .. math.floor(dist) .. "m"
-                    if e.arrowText ~= txt then
-                        e.arrowText = txt
-                        e.arrowT.Text = txt
-                    end
-                    e.arrow.Visible = true
-                elseif e.arrow then
-                    e.arrow.Visible = false
-                end
-            else
-                if e.line then e.line.Visible = false end
-                if e.arrow then e.arrow.Visible = false end
-            end
-        end
-    end
-end
-
 connect(RunService.RenderStepped, function()
-    updateOverlay()
     for e in pairs(heads) do
         local p = e.part
         if p and e.head and p.Parent and e.offset then
             e.head.CFrame = p.CFrame * e.offset
         end
     end
+
+    if S.Tracers then
+        local cam = workspace.CurrentCamera
+        if cam then
+            tracersShown = true
+            local vp = cam.ViewportSize
+            local ox, oy = vp.X / 2, vp.Y
+            for _, e in pairs(tracked) do
+                if e.kind == "mon" and e.part and e.hl and e.bb.Enabled then
+                    local f = e.tracer
+                    if not f then
+                        f = Instance.new("Frame")
+                        f.AnchorPoint = Vector2.new(0.5, 0.5)
+                        f.BackgroundColor3 = WHITE
+                        f.BackgroundTransparency = 0.35
+                        f.BorderSizePixel = 0
+                        f.Parent = tracerFolder
+                        e.tracer = f
+                    end
+                    local pt = cam:WorldToViewportPoint(e.part.Position)
+                    local x, y = pt.X, pt.Y
+                    if pt.Z < 0 then
+                        x = vp.X - x
+                        y = vp.Y - y
+                    end
+                    x = math.clamp(x, 8, vp.X - 8)
+                    y = math.clamp(y, 8, vp.Y - 8)
+                    local dx, dy = x - ox, y - oy
+                    local len = math.sqrt(dx * dx + dy * dy)
+                    f.Position = UDim2.fromOffset(ox + dx / 2, oy + dy / 2)
+                    f.Size = UDim2.fromOffset(len, 1.5)
+                    f.Rotation = math.deg(math.atan2(dy, dx))
+                    f.Visible = true
+                elseif e.tracer then
+                    e.tracer.Visible = false
+                end
+            end
+        end
+    elseif tracersShown then
+        tracersShown = false
+        for _, e in pairs(tracked) do
+            if e.tracer then e.tracer.Visible = false end
+        end
+    end
 end)
 
 task.spawn(function()
     while running do
-        task.wait(60)
+        task.wait(S.Flash and 60 or 30)
         if not running then break end
         fullSweep()
     end
 end)
 
-local menu = Instance.new("Frame")
-menu.AnchorPoint = Vector2.new(0, 0.5)
-menu.Size = UDim2.fromOffset(270, 200)
-menu.Position = UDim2.new(0, 30, 0.5, 0)
-menu.BackgroundColor3 = BLACK
-menu.BackgroundTransparency = 0.05
-menu.BorderSizePixel = 0
-menu.Visible = false
-menu.Active = true
-menu.Parent = gui
-Instance.new("UICorner", menu).CornerRadius = UDim.new(0, 14)
-local mst = Instance.new("UIStroke", menu)
-mst.Color = Color3.fromRGB(70, 70, 70)
+local WIN_W, WIN_H = 580, 340
+local UI_SCALES = { Small = 0.85, Medium = 1, Large = 1.15 }
 
-local header = Instance.new("Frame")
-header.Size = UDim2.new(1, 0, 0, 52)
-header.BackgroundTransparency = 1
-header.Active = true
-header.Parent = menu
+local FONT_BOLD
+pcall(function()
+    FONT_BOLD = Font.new("rbxasset://fonts/families/Nunito.json", Enum.FontWeight.Bold)
+end)
 
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 40)
-title.BackgroundTransparency = 1
-title.Font = Enum.Font.Nunito
-title.Text = "open2"
-title.TextColor3 = WHITE
-title.TextSize = 20
-title.Parent = header
-
-local sub = Instance.new("TextLabel")
-sub.Size = UDim2.new(1, 0, 0, 14)
-sub.Position = UDim2.fromOffset(0, 30)
-sub.BackgroundTransparency = 1
-sub.Font = Enum.Font.Nunito
-sub.Text = "R: toggle menu  |  drag here to move"
-sub.TextColor3 = GREY
-sub.TextSize = 11
-sub.Parent = header
-
-local list = Instance.new("ScrollingFrame")
-list.Position = UDim2.fromOffset(10, 52)
-list.Size = UDim2.new(1, -20, 1, -60)
-list.BackgroundTransparency = 1
-list.BorderSizePixel = 0
-list.ScrollBarThickness = 3
-list.ScrollBarImageColor3 = GREY
-list.CanvasSize = UDim2.new()
-list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-list.Parent = menu
-
-local lay = Instance.new("UIListLayout", list)
-lay.Padding = UDim.new(0, 6)
-lay.SortOrder = Enum.SortOrder.LayoutOrder
-
-local rows = 0
-local function resize()
-    local cam = workspace.CurrentCamera
-    local maxH = cam and (cam.ViewportSize.Y - 80) or 480
-    menu.Size = UDim2.fromOffset(270, math.clamp(lay.AbsoluteContentSize.Y + 66, 120, math.max(160, maxH)))
+local function bold(lb)
+    if FONT_BOLD then
+        lb.FontFace = FONT_BOLD
+    else
+        lb.Font = Enum.Font.GothamBold
+    end
 end
-connect(lay:GetPropertyChangedSignal("AbsoluteContentSize"), resize)
 
-local function addSection(text)
-    rows = rows + 1
+local function corner(o, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r)
+    c.Parent = o
+    return c
+end
+
+local function outline(o, col)
+    local s = Instance.new("UIStroke")
+    s.Color = col or C_LINE
+    s.Thickness = 1
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Parent = o
+    return s
+end
+
+local function textLabel(parent, str, size, color, align)
     local l = Instance.new("TextLabel")
-    l.LayoutOrder = rows
-    l.Size = UDim2.new(1, -6, 0, 22)
     l.BackgroundTransparency = 1
     l.Font = Enum.Font.Nunito
-    l.Text = "  " .. string.upper(text)
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.TextColor3 = GREY
-    l.TextSize = 12
-    l.Parent = list
+    l.Text = str
+    l.TextSize = size
+    l.TextColor3 = color
+    l.TextXAlignment = align or Enum.TextXAlignment.Left
+    l.Parent = parent
+    return l
 end
 
-local function addToggle(text, key, onChange)
-    rows = rows + 1
+local win = Instance.new("Frame")
+win.Name = "Window"
+win.AnchorPoint = Vector2.new(0.5, 0.5)
+win.Position = UDim2.fromScale(0.5, 0.5)
+win.Size = UDim2.fromOffset(WIN_W, WIN_H)
+win.BackgroundColor3 = C_BG
+win.BorderSizePixel = 0
+win.ClipsDescendants = true
+win.Active = true
+win.Visible = false
+win.Parent = gui
+corner(win, 12)
+outline(win)
+
+local uiScale = Instance.new("UIScale")
+uiScale.Parent = win
+
+local function applyScale()
+    local cam = workspace.CurrentCamera
+    local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+    local fit = math.min(vp.X * 0.96 / WIN_W, vp.Y * 0.92 / WIN_H)
+    uiScale.Scale = math.min(UI_SCALES[S.UIScale] or 1, fit)
+end
+applyScale()
+do
+    local cam = workspace.CurrentCamera
+    if cam then connect(cam:GetPropertyChangedSignal("ViewportSize"), applyScale) end
+end
+
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, 36)
+topBar.BackgroundTransparency = 1
+topBar.Parent = win
+
+local titleLb = textLabel(topBar, "open2  |  DOORS Floor 2", 15, WHITE, Enum.TextXAlignment.Center)
+titleLb.Size = UDim2.new(1, 0, 1, 0)
+bold(titleLb)
+
+local divider = Instance.new("Frame")
+divider.Position = UDim2.fromOffset(8, 36)
+divider.Size = UDim2.new(1, -16, 0, 1)
+divider.BackgroundColor3 = C_LINE
+divider.BorderSizePixel = 0
+divider.Parent = win
+
+local function topButton(txt, xOff)
     local b = Instance.new("TextButton")
-    b.LayoutOrder = rows
-    b.Size = UDim2.new(1, -6, 0, 30)
-    b.BackgroundColor3 = DARK
-    b.AutoButtonColor = false
+    b.AnchorPoint = Vector2.new(1, 0.5)
+    b.Position = UDim2.new(1, xOff, 0.5, 0)
+    b.Size = UDim2.fromOffset(24, 24)
+    b.BackgroundTransparency = 1
     b.Font = Enum.Font.Nunito
-    b.Text = "  " .. text
-    b.TextXAlignment = Enum.TextXAlignment.Left
+    b.Text = txt
     b.TextColor3 = WHITE
+    b.TextSize = 18
+    b.Parent = topBar
+    return b
+end
+
+local minBtn = topButton("—", -40)
+local closeBtn = topButton("×", -10)
+
+local body = Instance.new("Frame")
+body.Position = UDim2.fromOffset(0, 37)
+body.Size = UDim2.new(1, 0, 1, -37)
+body.BackgroundTransparency = 1
+body.Parent = win
+
+local side = Instance.new("Frame")
+side.Position = UDim2.fromOffset(8, 8)
+side.Size = UDim2.new(0, 132, 1, -16)
+side.BackgroundColor3 = C_SIDE
+side.BorderSizePixel = 0
+side.Parent = body
+corner(side, 10)
+outline(side)
+
+local sidePad = Instance.new("UIPadding", side)
+sidePad.PaddingTop = UDim.new(0, 6)
+sidePad.PaddingLeft = UDim.new(0, 6)
+sidePad.PaddingRight = UDim.new(0, 6)
+
+local sideLayout = Instance.new("UIListLayout", side)
+sideLayout.Padding = UDim.new(0, 4)
+sideLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local contentHolder = Instance.new("Frame")
+contentHolder.Position = UDim2.fromOffset(148, 8)
+contentHolder.Size = UDim2.new(1, -156, 1, -16)
+contentHolder.BackgroundTransparency = 1
+contentHolder.Parent = body
+
+local pages, tabButtons, tabCount = {}, {}, 0
+local painters = {}
+local pageOrder = {}
+
+local function selectTab(name)
+    for n, p in pairs(pages) do p.Visible = (n == name) end
+    for n, b in pairs(tabButtons) do
+        b.BackgroundColor3 = (n == name) and C_SEL or C_SIDE
+        b.TextColor3 = (n == name) and WHITE or GREY
+    end
+end
+
+local function newTab(name)
+    tabCount = tabCount + 1
+    local b = Instance.new("TextButton")
+    b.LayoutOrder = tabCount
+    b.Size = UDim2.new(1, 0, 0, 30)
+    b.BackgroundColor3 = C_SIDE
+    b.AutoButtonColor = false
+    b.BorderSizePixel = 0
+    b.Font = Enum.Font.Nunito
+    b.Text = name
     b.TextSize = 15
-    b.Parent = list
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 9)
+    b.TextColor3 = GREY
+    b.TextXAlignment = Enum.TextXAlignment.Left
+    b.Parent = side
+    corner(b, 8)
+    local pad = Instance.new("UIPadding", b)
+    pad.PaddingLeft = UDim.new(0, 12)
 
-    local pill = Instance.new("TextLabel")
-    pill.AnchorPoint = Vector2.new(1, 0.5)
-    pill.Position = UDim2.new(1, -6, 0.5, 0)
-    pill.Size = UDim2.fromOffset(42, 20)
-    pill.Font = Enum.Font.Nunito
-    pill.TextSize = 12
-    pill.Parent = b
-    Instance.new("UICorner", pill).CornerRadius = UDim.new(0, 8)
+    local page = Instance.new("ScrollingFrame")
+    page.Size = UDim2.new(1, 0, 1, 0)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 3
+    page.ScrollBarImageColor3 = GREY
+    page.CanvasSize = UDim2.new()
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = false
+    page.Parent = contentHolder
+    local lay = Instance.new("UIListLayout", page)
+    lay.Padding = UDim.new(0, 6)
+    lay.SortOrder = Enum.SortOrder.LayoutOrder
+    local pp = Instance.new("UIPadding", page)
+    pp.PaddingRight = UDim.new(0, 8)
 
-    local function refresh()
-        if S[key] then
-            pill.Text, pill.BackgroundColor3, pill.TextColor3 = "ON", WHITE, BLACK
+    pages[name] = page
+    tabButtons[name] = b
+    pageOrder[page] = 0
+    b.MouseButton1Click:Connect(function() selectTab(name) end)
+    return page
+end
+
+local function nextOrder(page)
+    pageOrder[page] = pageOrder[page] + 1
+    return pageOrder[page]
+end
+
+local function newRow(page, height)
+    local r = Instance.new("Frame")
+    r.Size = UDim2.new(1, 0, 0, height)
+    r.BackgroundColor3 = C_ROW
+    r.BorderSizePixel = 0
+    r.LayoutOrder = nextOrder(page)
+    r.Parent = page
+    corner(r, 8)
+    outline(r)
+    return r
+end
+
+local function rowTexts(r, title, sub)
+    local t = textLabel(r, title, 15, WHITE)
+    t.Position = UDim2.fromOffset(12, sub and 6 or 0)
+    t.Size = UDim2.new(1, -90, 0, sub and 18 or 38)
+    if sub then
+        local s = textLabel(r, sub, 11, GREY)
+        s.Position = UDim2.fromOffset(12, 24)
+        s.Size = UDim2.new(1, -90, 0, 14)
+    end
+end
+
+local function addSection(page, title)
+    local l = textLabel(page, title, 16, WHITE)
+    l.Size = UDim2.new(1, 0, 0, 24)
+    l.LayoutOrder = nextOrder(page)
+    bold(l)
+end
+local function addToggle(page, title, sub, key, cb)
+    local r = newRow(page, sub and 46 or 38)
+    rowTexts(r, title, sub)
+
+    local track = Instance.new("Frame")
+    track.AnchorPoint = Vector2.new(1, 0.5)
+    track.Position = UDim2.new(1, -12, 0.5, 0)
+    track.Size = UDim2.fromOffset(40, 20)
+    track.BorderSizePixel = 0
+    track.Parent = r
+    corner(track, 10)
+
+    local knob = Instance.new("Frame")
+    knob.AnchorPoint = Vector2.new(0, 0.5)
+    knob.Size = UDim2.fromOffset(14, 14)
+    knob.BorderSizePixel = 0
+    knob.Parent = track
+    corner(knob, 7)
+
+    local function paint(animate)
+        local on = S[key]
+        local pos = on and UDim2.new(1, -17, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)
+        local tcol = on and WHITE or C_OFF
+        local kcol = on and BLACK or GREY
+        if animate then
+            TweenService:Create(knob, TweenInfo.new(0.12), { Position = pos, BackgroundColor3 = kcol }):Play()
+            TweenService:Create(track, TweenInfo.new(0.12), { BackgroundColor3 = tcol }):Play()
         else
-            pill.Text, pill.BackgroundColor3, pill.TextColor3 = "OFF", Color3.fromRGB(50, 50, 50), GREY
+            knob.Position = pos
+            knob.BackgroundColor3 = kcol
+            track.BackgroundColor3 = tcol
         end
     end
-    refresh()
+    painters[key] = function() paint(false) end
+    paint(false)
 
-    b.MouseButton1Click:Connect(function()
+    local hit = Instance.new("TextButton")
+    hit.Size = UDim2.new(1, 0, 1, 0)
+    hit.BackgroundTransparency = 1
+    hit.Text = ""
+    hit.Parent = r
+    hit.MouseButton1Click:Connect(function()
         S[key] = not S[key]
-        refresh()
-        if onChange then task.spawn(onChange, S[key]) end
+        paint(true)
+        if cb then task.spawn(cb, S[key]) end
         reconcile()
-        saveConfig()
+        scheduleSave()
     end)
 end
 
-local function addCycle(text, key, values, onChange)
-    rows = rows + 1
-    local b = Instance.new("TextButton")
-    b.LayoutOrder = rows
-    b.Size = UDim2.new(1, -6, 0, 30)
-    b.BackgroundColor3 = DARK
-    b.AutoButtonColor = false
-    b.Font = Enum.Font.Nunito
-    b.Text = "  " .. text
-    b.TextXAlignment = Enum.TextXAlignment.Left
-    b.TextColor3 = WHITE
-    b.TextSize = 15
-    b.Parent = list
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 9)
+local function addSlider(page, title, key, min, max, cb)
+    local r = newRow(page, 54)
+    local t = textLabel(r, title, 15, WHITE)
+    t.Position = UDim2.fromOffset(12, 6)
+    t.Size = UDim2.new(1, -90, 0, 18)
+    local v = textLabel(r, "", 14, GREY, Enum.TextXAlignment.Right)
+    v.AnchorPoint = Vector2.new(1, 0)
+    v.Position = UDim2.new(1, -12, 0, 6)
+    v.Size = UDim2.fromOffset(60, 18)
 
-    local pill = Instance.new("TextLabel")
-    pill.AnchorPoint = Vector2.new(1, 0.5)
-    pill.Position = UDim2.new(1, -6, 0.5, 0)
-    pill.Size = UDim2.fromOffset(42, 20)
-    pill.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
-    pill.TextColor3 = WHITE
-    pill.Font = Enum.Font.Nunito
-    pill.TextSize = 12
-    pill.Text = tostring(S[key])
-    pill.Parent = b
-    Instance.new("UICorner", pill).CornerRadius = UDim.new(0, 8)
+    local track = Instance.new("Frame")
+    track.Position = UDim2.fromOffset(12, 34)
+    track.Size = UDim2.new(1, -24, 0, 6)
+    track.BackgroundColor3 = C_OFF
+    track.BorderSizePixel = 0
+    track.Parent = r
+    corner(track, 3)
 
-    b.MouseButton1Click:Connect(function()
-        local idx = 0
-        for i, v in ipairs(values) do
-            if v == S[key] then idx = i end
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(0, 0, 1, 0)
+    fill.BackgroundColor3 = WHITE
+    fill.BorderSizePixel = 0
+    fill.Parent = track
+    corner(fill, 3)
+
+    local function paint()
+        local a = (S[key] - min) / (max - min)
+        fill.Size = UDim2.new(a, 0, 1, 0)
+        v.Text = tostring(S[key])
+    end
+    painters[key] = paint
+    paint()
+
+    local hit = Instance.new("TextButton")
+    hit.Position = UDim2.fromOffset(6, 24)
+    hit.Size = UDim2.new(1, -12, 0, 26)
+    hit.BackgroundTransparency = 1
+    hit.Text = ""
+    hit.Parent = r
+
+    local dragging = false
+    local function setFrom(x)
+        local a = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+        local val = math.floor(min + a * (max - min) + 0.5)
+        if val ~= S[key] then
+            S[key] = val
+            paint()
+            if cb then cb(val) end
         end
-        S[key] = values[idx % #values + 1]
-        pill.Text = tostring(S[key])
-        if onChange then task.spawn(onChange, S[key]) end
-        saveConfig()
+    end
+    hit.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            setFrom(i.Position.X)
+        end
+    end)
+    connect(UserInputService.InputChanged, function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+            setFrom(i.Position.X)
+        end
+    end)
+    connect(UserInputService.InputEnded, function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
+            dragging = false
+            scheduleSave()
+        end
     end)
 end
 
-local function addButton(text, fn)
-    rows = rows + 1
-    local b = Instance.new("TextButton")
-    b.LayoutOrder = rows
-    b.Size = UDim2.new(1, -6, 0, 30)
-    b.BackgroundColor3 = WHITE
-    b.Font = Enum.Font.Nunito
-    b.Text = text
-    b.TextColor3 = BLACK
-    b.TextSize = 15
-    b.Parent = list
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 9)
-    b.MouseButton1Click:Connect(function() task.spawn(fn) end)
+local function addDropdown(page, title, options, key, cb)
+    local box = Instance.new("Frame")
+    box.Size = UDim2.new(1, 0, 0, 0)
+    box.AutomaticSize = Enum.AutomaticSize.Y
+    box.BackgroundTransparency = 1
+    box.LayoutOrder = nextOrder(page)
+    box.Parent = page
+    local bl = Instance.new("UIListLayout", box)
+    bl.Padding = UDim.new(0, 4)
+    bl.SortOrder = Enum.SortOrder.LayoutOrder
+
+    local head = Instance.new("Frame")
+    head.Size = UDim2.new(1, 0, 0, 38)
+    head.BackgroundColor3 = C_ROW
+    head.BorderSizePixel = 0
+    head.LayoutOrder = 1
+    head.Parent = box
+    corner(head, 8)
+    outline(head)
+    rowTexts(head, title, nil)
+
+    local val = Instance.new("TextButton")
+    val.AnchorPoint = Vector2.new(1, 0.5)
+    val.Position = UDim2.new(1, -8, 0.5, 0)
+    val.Size = UDim2.fromOffset(116, 24)
+    val.BackgroundColor3 = C_SIDE
+    val.BorderSizePixel = 0
+    val.Font = Enum.Font.Nunito
+    val.TextSize = 14
+    val.TextColor3 = WHITE
+    val.AutoButtonColor = false
+    val.Parent = head
+    corner(val, 6)
+    outline(val)
+
+    local list = Instance.new("Frame")
+    list.Size = UDim2.new(1, 0, 0, 0)
+    list.AutomaticSize = Enum.AutomaticSize.Y
+    list.BackgroundTransparency = 1
+    list.Visible = false
+    list.LayoutOrder = 2
+    list.Parent = box
+    local ll = Instance.new("UIListLayout", list)
+    ll.Padding = UDim.new(0, 4)
+    ll.SortOrder = Enum.SortOrder.LayoutOrder
+
+    local function paint()
+        val.Text = S[key] .. "   " .. (list.Visible and "^" or "v")
+    end
+    painters[key] = paint
+
+    for i, opt in ipairs(options) do
+        local ob = Instance.new("TextButton")
+        ob.LayoutOrder = i
+        ob.Size = UDim2.new(1, 0, 0, 30)
+        ob.BackgroundColor3 = C_ROW
+        ob.BorderSizePixel = 0
+        ob.AutoButtonColor = false
+        ob.Font = Enum.Font.Nunito
+        ob.Text = opt
+        ob.TextSize = 14
+        ob.TextColor3 = WHITE
+        ob.Parent = list
+        corner(ob, 8)
+        outline(ob)
+        ob.MouseButton1Click:Connect(function()
+            S[key] = opt
+            list.Visible = false
+            paint()
+            if cb then cb(opt) end
+            scheduleSave()
+        end)
+    end
+
+    val.MouseButton1Click:Connect(function()
+        list.Visible = not list.Visible
+        paint()
+    end)
+    paint()
 end
 
-addSection("Monsters")
-addToggle("Monster ESP",       "MonESP")
-addToggle("Monster Highlight", "MonHL")
-addToggle("Spawn Alerts",      "Notify")
-addToggle("Tracers",           "Tracers")
-addToggle("Danger Direction",  "Direction")
+local function addAction(page, title, sub, btnText, cb)
+    local r = newRow(page, sub and 46 or 38)
+    rowTexts(r, title, sub)
+    local b = Instance.new("TextButton")
+    b.AnchorPoint = Vector2.new(1, 0.5)
+    b.Position = UDim2.new(1, -10, 0.5, 0)
+    b.Size = UDim2.fromOffset(84, 26)
+    b.BackgroundColor3 = WHITE
+    b.BorderSizePixel = 0
+    b.Font = Enum.Font.Nunito
+    b.Text = btnText
+    b.TextSize = 14
+    b.TextColor3 = BLACK
+    b.Parent = r
+    corner(b, 8)
+    b.MouseButton1Click:Connect(function() task.spawn(cb, b) end)
+    return b
+end
 
-addSection("Items")
-addToggle("Item ESP",          "ItemESP")
-addToggle("Item Highlight",    "ItemHL")
-addToggle("Auto-detect Items", "AutoItems", function(on)
+local function addInfo(page, str)
+    local r = Instance.new("Frame")
+    r.Size = UDim2.new(1, 0, 0, 0)
+    r.AutomaticSize = Enum.AutomaticSize.Y
+    r.BackgroundColor3 = C_ROW
+    r.BorderSizePixel = 0
+    r.LayoutOrder = nextOrder(page)
+    r.Parent = page
+    corner(r, 8)
+    outline(r)
+    local pad = Instance.new("UIPadding", r)
+    pad.PaddingTop = UDim.new(0, 8)
+    pad.PaddingBottom = UDim.new(0, 8)
+    pad.PaddingLeft = UDim.new(0, 12)
+    pad.PaddingRight = UDim.new(0, 12)
+    local l = textLabel(r, str, 12, GREY)
+    l.Size = UDim2.new(1, 0, 0, 0)
+    l.AutomaticSize = Enum.AutomaticSize.Y
+    l.TextWrapped = true
+    l.TextYAlignment = Enum.TextYAlignment.Top
+end
+
+local listeningKey = false
+local keyBtn
+
+local function menuKeyCode()
+    local ok, kc = pcall(function() return Enum.KeyCode[S.MenuKey] end)
+    if ok and kc then return kc end
+    return Enum.KeyCode.T
+end
+
+local function refreshAll()
+    for _, p in pairs(painters) do p() end
+    if keyBtn then keyBtn.Text = S.MenuKey end
+    applyScale()
+    applyTextSize()
+    setDoorsVisible()
+    setGamma(S.Gamma)
+    setFlash(S.Flash)
+    task.spawn(sweepPrompts, not S.Instant)
+    reconcile()
+end
+
+local pVis = newTab("Visuals")
+local pFloor = newTab("Floor 2")
+local pEnt = newTab("Entities")
+local pFlash = newTab("Flash")
+local pMisc = newTab("Misc")
+local pSet = newTab("Settings")
+
+addSection(pVis, "Entities")
+addToggle(pVis, "Monster ESP", "Name label above every entity", "MonESP")
+addToggle(pVis, "Monster Highlight", "White overlay, visible through walls", "MonHL")
+addToggle(pVis, "Tracers", "Lines from the screen bottom to entities", "Tracers")
+addToggle(pVis, "Show Distance", "Distance in meters on every label", "Dist")
+addSection(pVis, "Objects")
+addToggle(pVis, "Door ESP", "Door numbers", "DoorESP")
+addToggle(pVis, "Hiding Spot ESP", "Labels on spots with a Hide prompt", "HideESP", function(on)
     if on then fullSweep() end
 end)
-addToggle("Anchor Highlight",  "Anchor")
-addToggle("Hiding Spots",      "HideESP")
+addSection(pVis, "Size")
+addSlider(pVis, "ESP Text Size", "TextSize", 12, 26, applyTextSize)
 
-addSection("World")
-addToggle("Door ESP",          "DoorESP", setDoorsVisible)
-addToggle("Gamma (full light)", "Gamma", function() refreshWorld() end)
-addToggle("Show Distance",     "Dist")
-addCycle("ESP text size",     "EspScale", { 0.8, 1, 1.25, 1.5 }, applyEspScale)
-addToggle("Floor 2 Only",      "Floor2Only")
+addSection(pFloor, "Items")
+addToggle(pFloor, "Item ESP", "Name labels on items", "ItemESP")
+addToggle(pFloor, "Item Highlight", "White overlay on every item", "ItemHL")
+addToggle(pFloor, "Auto-detect Items", "Also detects anything with a Collect prompt", "AutoItems", function(on)
+    if on then fullSweep() end
+end)
+addSection(pFloor, "The Mines")
+addToggle(pFloor, "Anchor Highlight", "White overlay on Anchor machines", "Anchor")
+addToggle(pFloor, "Floor 2 Only", "Gamma and items only run on The Mines", "Floor2Only")
+addSection(pFloor, "Lighting")
+addToggle(pFloor, "Gamma (Full Light)", "No shadows, no dark effects, lights off", "Gamma", setGamma)
 
-addSection("Performance")
-addToggle("Flash (lag fix)",   "Flash", function(on) setFlash(on) end)
-addToggle("Reduce FPS jitter", "Jitter", function() applyJitter() end)
-addCycle("FPS cap",            "FpsCap", FPS_STEPS, function()
-    if S.Jitter then applyJitter() end
+addSection(pEnt, "Alerts")
+addToggle(pEnt, "Spawn Alerts", "Notification feed on the left side", "Notify")
+addToggle(pEnt, "Alert Details", "Show direction and distance in alerts", "AlertInfo")
+
+addSection(pFlash, "Performance")
+addToggle(pFlash, "Reduce Frame Rate Jitter", "For low-end devices, off by default", "Flash", setFlash)
+addInfo(pFlash, "Turns off shadows, soft shadows and reflections. Disables lights, particles and trails. Removes the sky and clouds. Turns off blur and post effects. Stops other players' animations. Lowers graphics quality. Slows down background scans. Everything is restored when turned off.")
+
+addSection(pMisc, "Interaction")
+addToggle(pMisc, "Instant Interact", "Hold prompts trigger instantly", "Instant", function(on)
+    sweepPrompts(not on)
 end)
 
-addSection("Tools")
-addToggle("Instant Interact",  "Instant", function(on) sweepPrompts(not on) end)
-addToggle("Log new models",    "LogNew")
-addButton("Dump names (F9 + clipboard)", dumpNames)
-addButton("Rescan", function()
+addSection(pSet, "Interface")
+do
+    local r = newRow(pSet, 38)
+    rowTexts(r, "Menu Key", nil)
+    keyBtn = Instance.new("TextButton")
+    keyBtn.AnchorPoint = Vector2.new(1, 0.5)
+    keyBtn.Position = UDim2.new(1, -10, 0.5, 0)
+    keyBtn.Size = UDim2.fromOffset(84, 26)
+    keyBtn.BackgroundColor3 = C_SIDE
+    keyBtn.BorderSizePixel = 0
+    keyBtn.Font = Enum.Font.Nunito
+    keyBtn.Text = S.MenuKey
+    keyBtn.TextSize = 14
+    keyBtn.TextColor3 = WHITE
+    keyBtn.Parent = r
+    corner(keyBtn, 8)
+    outline(keyBtn)
+    keyBtn.MouseButton1Click:Connect(function()
+        listeningKey = true
+        keyBtn.Text = "Press key"
+    end)
+end
+addDropdown(pSet, "UI Scale", { "Small", "Medium", "Large" }, "UIScale", applyScale)
+addSection(pSet, "Config")
+addAction(pSet, "Save Config", fsOk and "Saved automatically on every change" or "Not supported by this executor", "Save", function()
+    notify(saveConfig() and "Config saved" or "Config saving is not supported", "cfg")
+end)
+addAction(pSet, "Load Config", nil, "Load", function()
+    if loadConfig() then
+        refreshAll()
+        notify("Config loaded", "cfg")
+    else
+        notify("No saved config found", "cfg")
+    end
+end)
+addAction(pSet, "Reset Config", "Restore default settings", "Reset", function()
+    for k, v in pairs(DEFAULTS) do S[k] = v end
+    refreshAll()
+    scheduleSave()
+    notify("Settings reset", "cfg")
+end)
+addSection(pSet, "Script")
+addAction(pSet, "Rescan", "Scan the map again", "Scan", function()
     fullSweep()
     notify("Rescan complete", "rescan")
 end)
-resize()
+addAction(pSet, "Unload", "Remove open2 and restore the game", "Unload", function()
+    genv.open2_unload()
+end)
+
+selectTab("Visuals")
 
 do
     local dragging, startPos, startIn
-    connect(header.InputBegan, function(i)
+    topBar.InputBegan:Connect(function(i)
         if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-            dragging, startIn, startPos = true, i.Position, menu.Position
+            dragging, startIn, startPos = true, i.Position, win.Position
         end
     end)
     connect(UserInputService.InputChanged, function(i)
         if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
             local d = i.Position - startIn
-            menu.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+            win.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
         end
     end)
     connect(UserInputService.InputEnded, function(i)
@@ -1392,36 +1691,58 @@ do
     end)
 end
 
-local function toggleMenu() menu.Visible = not menu.Visible end
+local minimized = false
+minBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    body.Visible = not minimized
+    divider.Visible = not minimized
+    win.Size = minimized and UDim2.fromOffset(WIN_W, 37) or UDim2.fromOffset(WIN_W, WIN_H)
+end)
+
+closeBtn.MouseButton1Click:Connect(function() win.Visible = false end)
+
+local function toggleMenu() win.Visible = not win.Visible end
 
 connect(UserInputService.InputBegan, function(i, gp)
-    if not gp and i.KeyCode == Enum.KeyCode.R then toggleMenu() end
+    if listeningKey then
+        if i.UserInputType == Enum.UserInputType.Keyboard then
+            listeningKey = false
+            if i.KeyCode ~= Enum.KeyCode.Escape then
+                S.MenuKey = i.KeyCode.Name
+                scheduleSave()
+            end
+            keyBtn.Text = S.MenuKey
+        end
+        return
+    end
+    if not gp and i.KeyCode == menuKeyCode() then toggleMenu() end
 end)
 
 if not UserInputService.KeyboardEnabled then
-    local rb = Instance.new("TextButton")
-    rb.Size = UDim2.fromOffset(34, 34)
-    rb.Position = UDim2.new(0, 10, 0.5, -17)
-    rb.BackgroundColor3 = BLACK
-    rb.BackgroundTransparency = 0.2
-    rb.Text = "R"
-    rb.TextColor3 = WHITE
-    rb.Font = Enum.Font.Nunito
-    rb.TextSize = 16
-    rb.Parent = gui
-    Instance.new("UICorner", rb).CornerRadius = UDim.new(1, 0)
-    rb.MouseButton1Click:Connect(toggleMenu)
+    local mb = Instance.new("TextButton")
+    mb.Size = UDim2.fromOffset(64, 28)
+    mb.Position = UDim2.new(0, 10, 0.5, -14)
+    mb.BackgroundColor3 = BLACK
+    mb.BackgroundTransparency = 0.15
+    mb.Text = "open2"
+    mb.TextColor3 = WHITE
+    mb.Font = Enum.Font.Nunito
+    mb.TextSize = 14
+    mb.Parent = gui
+    corner(mb, 14)
+    outline(mb)
+    mb.MouseButton1Click:Connect(toggleMenu)
 end
 
 genv.open2_unload = function()
+    pcall(saveConfig)
     running = false
     genv.open2_unload = nil
-    S.Gamma, S.Flash, S.Jitter = false, false, false
-    pcall(setAnimations, false)
-    pcall(applyFlashMisc, false)
-    pcall(applyJitter)
-    pcall(restoreLighting)
-    pcall(syncSaved)
+    S.Gamma = false
+    S.Flash = false
+    pcall(restoreGamma)
+    pcall(restoreFlash)
+    pcall(restoreLights)
     pcall(function() sweepPrompts(true) end)
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
     for m in pairs(tracked) do pcall(removeEntry, m) end
@@ -1430,7 +1751,5 @@ genv.open2_unload = function()
     pcall(function() gui:Destroy() end)
 end
 
-addButton("Unload", function() genv.open2_unload() end)
-notify("open2 loaded - press R for menu", "loaded")
-if S.Flash then task.spawn(setFlash, true) end
-if S.Jitter then task.spawn(applyJitter) end
+if S.Flash then setFlash(true) end
+notify("open2 loaded - press " .. S.MenuKey .. " for menu", "loaded")
