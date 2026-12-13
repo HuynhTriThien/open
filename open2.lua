@@ -14,20 +14,11 @@ if not game:IsLoaded() then game.Loaded:Wait() end
 local LP = Players.LocalPlayer
 
 local EXACT = {
-    rushmoving         = "Rush",
-    ambushmoving       = "Ambush",
-    seekmoving         = "Seek",
-    seekmovingnewclone = "Seek",
-    rustmoving         = "Rust",
-    eyes               = "Eyes",
-    figurerig          = "Figure",
-    figureragdoll      = "Figure",
-    giggleceiling      = "Giggle",
-    gloombat           = "Gloombat",
-    gloombatswarm      = "Gloombat Swarm",
-    grumblerig         = "Grumble",
-    a60                = "A-60",
-    a120               = "A-120",
+    rushmoving = "Rush", ambushmoving = "Ambush", seekmoving = "Seek",
+    seekmovingnewclone = "Seek", rustmoving = "Rust", eyes = "Eyes",
+    figurerig = "Figure", figureragdoll = "Figure", giggleceiling = "Giggle",
+    gloombat = "Gloombat", gloombatswarm = "Gloombat Swarm",
+    grumblerig = "Grumble", a60 = "A-60", a120 = "A-120",
 }
 
 local BASE = {
@@ -59,14 +50,16 @@ local ITEMS = {
     Crucifix = "Crucifix", SkeletonKey = "Skeleton Key", Smoothie = "Smoothie",
     Shakelight = "Shakelight", Straplight = "Straplight", Bulklight = "Bulklight",
     Compass = "Compass", Flashbang = "Flashbang", Lantern = "Lantern",
-    GoldPile = "Gold", Gold = "Gold", LiveHintBook = "Hint Book",
-    HolyHandGrenade = "Holy Grenade", Fuse = "Fuse", FuseObtain = "Fuse",
-    WaterPump = "Water Pump",
+    LiveHintBook = "Hint Book", HolyHandGrenade = "Holy Grenade",
+    Fuse = "Fuse", FuseObtain = "Fuse", WaterPump = "Water Pump",
 }
 
-local ANCHORS = {
-    MinesAnchor = "Anchor",
-    Anchor = "Anchor",
+local ANCHORS = { MinesAnchor = "Anchor", Anchor = "Anchor" }
+
+local HIDE_NAMES = {
+    Wardrobe = true, Locker = true, Closet = true, Bed = true, DoubleBed = true,
+    Toolshed = true, Dumpster = true, Rooms_Locker = true,
+    Rooms_Locker_Fridge = true, Backdoor_Wardrobe = true,
 }
 
 local PICK = {
@@ -74,7 +67,15 @@ local PICK = {
     ["grab"] = true, ["loot"] = true,
 }
 
+local OPEN = { ["open"] = true, ["search"] = true }
+
+local CONTAINER_WORDS = {
+    "toolbox", "drawer", "chest", "crate", "box", "cabinet", "dresser",
+    "nightstand", "desk",
+}
+
 local SKIP_MODELS = { Assets = true, Door = true }
+local BRIDGE_MIN, BRIDGE_MAX = 141, 150
 
 local S = {
     MonESP = true,
@@ -82,17 +83,35 @@ local S = {
     Tracers = false,
     Dist = true,
     DoorESP = true,
-    HideESP = false,
+    HideESP = true,
+    HideHL = true,
     ItemESP = true,
     ItemHL = true,
-    AutoItems = true,
+    ItemScan = true,
     Anchor = true,
     Floor2Only = true,
     Gamma = true,
     Notify = true,
     AlertInfo = true,
     Flash = false,
+    FlLights = true,
+    FlShadows = true,
+    FlEffects = true,
+    FlReflect = true,
+    FlSky = true,
+    FlParticles = true,
+    FlGameHL = true,
+    FlAnim = true,
+    FlQuality = true,
+    FlDecals = false,
     Instant = false,
+    AutoCollect = false,
+    SpeedOn = false,
+    SpeedValue = 16,
+    Noclip = false,
+    Freecam = false,
+    FreecamSpeed = 60,
+    Bridge = false,
     TextSize = 17,
     UIScale = "Medium",
     MenuKey = "T",
@@ -100,6 +119,7 @@ local S = {
 
 local DEFAULTS = {}
 for k, v in pairs(S) do DEFAULTS[k] = v end
+local TRANSIENT = { "Freecam", "Noclip", "SpeedOn", "AutoCollect" }
 
 local MAX_HL = 30
 local DOOR_OFFSET = 1
@@ -130,6 +150,7 @@ local function loadConfig()
         end
         local kok, kc = pcall(function() return Enum.KeyCode[S.MenuKey] end)
         if not (kok and kc) then S.MenuKey = "T" end
+        for _, k in ipairs(TRANSIENT) do S[k] = DEFAULTS[k] end
         return true
     end
     return false
@@ -153,7 +174,7 @@ local function scheduleSave()
     end)
 end
 
-loadConfig()
+pcall(loadConfig)
 
 local conns = {}
 local function connect(sig, fn)
@@ -162,11 +183,23 @@ local function connect(sig, fn)
     return c
 end
 
+local parentKind = "PlayerGui"
 local function guiParent()
     local ok, res = pcall(function() return gethui and gethui() end)
-    if ok and res then return res end
-    local ok2 = pcall(function() return game:GetService("CoreGui"):GetChildren() end)
-    if ok2 then return game:GetService("CoreGui") end
+    if ok and res then
+        parentKind = "gethui"
+        return res
+    end
+    local ok2, cg = pcall(function() return game:GetService("CoreGui") end)
+    if ok2 and cg then
+        local probe = Instance.new("Folder")
+        local okp = pcall(function() probe.Parent = cg end)
+        probe:Destroy()
+        if okp then
+            parentKind = "CoreGui"
+            return cg
+        end
+    end
     return LP:WaitForChild("PlayerGui")
 end
 
@@ -237,6 +270,11 @@ local function humanize(name)
     return (name:gsub("(%l)(%u)", "%1 %2"))
 end
 
+local function isCoin(name)
+    local l = string.lower(name)
+    return l:find("gold", 1, true) ~= nil or l:find("coin", 1, true) ~= nil
+end
+
 local function chunkSize()
     return S.Flash and 250 or 500
 end
@@ -247,6 +285,7 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999
 pcall(function() if syn and syn.protect_gui then syn.protect_gui(gui) end end)
+pcall(function() if protect_gui then protect_gui(gui) end end)
 gui.Parent = guiParent()
 
 local feed = Instance.new("Frame")
@@ -302,7 +341,7 @@ local function notify(msg, key)
     f.LayoutOrder = noteOrder
     f.GroupTransparency = 1
     f.Parent = feed
-    Instance.new("UICorner", f).CornerRadius = UDim.new(0, 8)
+    Instance.new("UICorner", f).CornerRadius = UDim.new(0, 4)
 
     local bar = Instance.new("Frame")
     bar.Size = UDim2.new(0, 3, 1, 0)
@@ -331,6 +370,15 @@ local function notify(msg, key)
         end
         dismissNote(note)
     end)
+end
+
+local function safe(tag, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then
+        warn("[open2] " .. tag .. ": " .. tostring(err))
+        pcall(notify, "Error: " .. tag, "err_" .. tag)
+    end
+    return ok
 end
 
 local function describe(part)
@@ -479,7 +527,7 @@ local function wants(e)
     elseif e.kind == "item" then
         return S.ItemHL, S.ItemESP
     elseif e.kind == "hide" then
-        return false, S.HideESP
+        return S.HideHL, S.HideESP
     end
     return S.Anchor, S.Anchor
 end
@@ -525,6 +573,7 @@ reconcile = function()
 end
 
 local PRIO = { mon = 0, anchor = 1, item = 2, hide = 3 }
+local FILLS = { mon = 0.3, anchor = 0.35, item = 0.5, hide = 0.6 }
 
 local function addEntry(m, kind, display)
     if tracked[m] or hasEntityAncestor(m) then return end
@@ -541,7 +590,7 @@ local function addEntry(m, kind, display)
         hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
         hl.FillColor = WHITE
         hl.OutlineColor = WHITE
-        hl.FillTransparency = (kind == "mon") and 0.3 or ((kind == "anchor") and 0.35 or 0.5)
+        hl.FillTransparency = FILLS[kind]
         hl.OutlineTransparency = 0
         hl.Enabled = false
         hl.Parent = holder
@@ -609,41 +658,69 @@ local function findDoor(room)
     end
 end
 
+local function signNumber(door)
+    for _, v in ipairs(door:GetDescendants()) do
+        if v:IsA("TextLabel") or v:IsA("TextBox") then
+            local n = v.Text:match("^%s*(%d+)%s*$")
+            if n then return tonumber(n) end
+        end
+    end
+end
+
 local function trackDoor(room)
     if doors[room] or not room:IsA("Model") then return end
     local n = tonumber(room.Name)
     if not n then return end
     task.spawn(function()
-        local door
-        for _ = 1, 40 do
+        local door, num
+        for _ = 1, 20 do
             door = findDoor(room)
-            if door and getAnchor(door) then break end
+            if door and getAnchor(door) then
+                num = signNumber(door)
+                if num then break end
+            end
             if not room.Parent then return end
             task.wait(0.1)
         end
         if not door or doors[room] then return end
         local anchor = getAnchor(door)
         if not anchor then return end
-        local bb, lb = makeBillboard(anchor, "Door " .. (n + DOOR_OFFSET), S.TextSize - 2)
+        local bb, lb = makeBillboard(anchor, "Door " .. (num or (n + DOOR_OFFSET)), S.TextSize - 2)
         bb.StudsOffset = Vector3.new(0, 4, 0)
         bb.Enabled = S.DoorESP
         doors[room] = { bb = bb, label = lb }
+        if not num then
+            task.delay(3, function()
+                if doors[room] and door.Parent then
+                    local late = signNumber(door)
+                    if late then lb.Text = "Door " .. late end
+                end
+            end)
+        end
     end)
 end
 
 local function setDoorsVisible()
     for _, d in pairs(doors) do d.bb.Enabled = S.DoorESP end
 end
+
+local weak = { __mode = "k" }
 local origL, origF, origQuality, flashSky, flashClouds
-local savedLights  = setmetatable({}, { __mode = "k" })
-local savedFx      = setmetatable({}, { __mode = "k" })
-local flashFx      = setmetatable({}, { __mode = "k" })
-local flashShadow  = setmetatable({}, { __mode = "k" })
-local flashObjs    = setmetatable({}, { __mode = "k" })
-local savedPrompts = setmetatable({}, { __mode = "k" })
+local savedLights  = setmetatable({}, weak)
+local savedFx      = setmetatable({}, weak)
+local flashFx      = setmetatable({}, weak)
+local flashShadow  = setmetatable({}, weak)
+local flashObjs    = setmetatable({}, weak)
+local flashHL      = setmetatable({}, weak)
+local flashDecal   = setmetatable({}, weak)
+local savedPrompts = setmetatable({}, weak)
+local autoPrompts  = setmetatable({}, weak)
+local autoTried    = setmetatable({}, weak)
+local origSpeeds   = setmetatable({}, weak)
+local noclipParts  = setmetatable({}, weak)
 
 local function lightsOff()
-    return (S.Gamma and isFloor2()) or S.Flash
+    return (S.Gamma and isFloor2()) or (S.Flash and S.FlLights)
 end
 
 local function killLight(v)
@@ -728,17 +805,26 @@ local function setGamma(on)
         if not lightsOff() then restoreLights() end
     end
 end
-
 local function flashObject(inst)
     if inst:IsA("BasePart") then
-        if inst.CastShadow and flashShadow[inst] == nil then
+        if S.FlShadows and inst.CastShadow and flashShadow[inst] == nil then
             flashShadow[inst] = true
             inst.CastShadow = false
         end
     elseif inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Smoke") or inst:IsA("Sparkles") then
-        if flashObjs[inst] == nil then
+        if S.FlParticles and flashObjs[inst] == nil then
             flashObjs[inst] = inst.Enabled
             inst.Enabled = false
+        end
+    elseif inst:IsA("Highlight") then
+        if S.FlGameHL and flashHL[inst] == nil then
+            flashHL[inst] = inst.Enabled
+            inst.Enabled = false
+        end
+    elseif inst:IsA("Decal") or inst:IsA("Texture") then
+        if S.FlDecals and flashDecal[inst] == nil then
+            flashDecal[inst] = inst.Transparency
+            inst.Transparency = 1
         end
     end
 end
@@ -757,37 +843,55 @@ local function setQuality(low)
 end
 
 local function applyFlash()
-    if not origF then
-        origF = { GlobalShadows = Lighting.GlobalShadows }
-        pcall(function() origF.ShadowSoftness = Lighting.ShadowSoftness end)
-        pcall(function() origF.EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale end)
-        pcall(function() origF.EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale end)
+    if S.FlShadows then
+        origF = origF or {}
+        if origF.GlobalShadows == nil then
+            origF.GlobalShadows = Lighting.GlobalShadows
+            pcall(function() origF.ShadowSoftness = Lighting.ShadowSoftness end)
+        end
+        Lighting.GlobalShadows = false
+        pcall(function() Lighting.ShadowSoftness = 0 end)
     end
-    Lighting.GlobalShadows = false
-    pcall(function() Lighting.ShadowSoftness = 0 end)
-    pcall(function() Lighting.EnvironmentDiffuseScale = 0 end)
-    pcall(function() Lighting.EnvironmentSpecularScale = 0 end)
+    if S.FlReflect then
+        origF = origF or {}
+        if origF.Diff == nil then
+            pcall(function()
+                origF.Diff = Lighting.EnvironmentDiffuseScale
+                origF.Spec = Lighting.EnvironmentSpecularScale
+            end)
+        end
+        pcall(function()
+            Lighting.EnvironmentDiffuseScale = 0
+            Lighting.EnvironmentSpecularScale = 0
+        end)
+    end
     for _, v in ipairs(Lighting:GetChildren()) do
         if v:IsA("Sky") then
-            if not flashSky then
+            if S.FlSky and not flashSky then
                 flashSky = { inst = v, parent = v.Parent }
                 v.Parent = nil
             end
         elseif v:IsA("Atmosphere") then
-            if flashFx[v] == nil then flashFx[v] = { d = v.Density, h = v.Haze } end
-            v.Density = 0
-            v.Haze = 0
+            if S.FlSky then
+                if flashFx[v] == nil then flashFx[v] = { d = v.Density, h = v.Haze } end
+                v.Density = 0
+                v.Haze = 0
+            end
         elseif v:IsA("BloomEffect") or v:IsA("SunRaysEffect") or v:IsA("BlurEffect")
             or v:IsA("ColorCorrectionEffect") or v:IsA("DepthOfFieldEffect") then
-            if flashFx[v] == nil then flashFx[v] = { e = v.Enabled } end
-            v.Enabled = false
+            if S.FlEffects then
+                if flashFx[v] == nil then flashFx[v] = { e = v.Enabled } end
+                v.Enabled = false
+            end
         end
     end
-    local terrain = workspace:FindFirstChildOfClass("Terrain")
-    local cl = terrain and terrain:FindFirstChildOfClass("Clouds")
-    if cl and not flashClouds then
-        flashClouds = { inst = cl, en = cl.Enabled }
-        cl.Enabled = false
+    if S.FlSky then
+        local terrain = workspace:FindFirstChildOfClass("Terrain")
+        local cl = terrain and terrain:FindFirstChildOfClass("Clouds")
+        if cl and not flashClouds then
+            flashClouds = { inst = cl, en = cl.Enabled }
+            cl.Enabled = false
+        end
     end
 end
 
@@ -817,7 +921,14 @@ end
 
 local function restoreFlash()
     if origF then
-        for k, v in pairs(origF) do pcall(function() Lighting[k] = v end) end
+        pcall(function() if origF.GlobalShadows ~= nil then Lighting.GlobalShadows = origF.GlobalShadows end end)
+        pcall(function() if origF.ShadowSoftness ~= nil then Lighting.ShadowSoftness = origF.ShadowSoftness end end)
+        pcall(function()
+            if origF.Diff ~= nil then
+                Lighting.EnvironmentDiffuseScale = origF.Diff
+                Lighting.EnvironmentSpecularScale = origF.Spec
+            end
+        end)
         origF = nil
     end
     if flashSky then
@@ -845,19 +956,26 @@ local function restoreFlash()
         if o.Parent then pcall(function() o.Enabled = en end) end
         flashObjs[o] = nil
     end
+    for o, en in pairs(flashHL) do
+        if o.Parent then pcall(function() o.Enabled = en end) end
+        flashHL[o] = nil
+    end
+    for o, tr in pairs(flashDecal) do
+        if o.Parent then pcall(function() o.Transparency = tr end) end
+        flashDecal[o] = nil
+    end
     setQuality(false)
 end
 
-local function setFlash(on)
-    if on then
+local function refreshFlash()
+    restoreFlash()
+    if S.Flash then
         applyFlash()
-        setQuality(true)
-        task.spawn(sweepLights)
+        setQuality(S.FlQuality)
         task.spawn(sweepFlash)
-    else
-        restoreFlash()
-        if not lightsOff() then restoreLights() end
+        if lightsOff() then task.spawn(sweepLights) end
     end
+    if not lightsOff() then restoreLights() end
 end
 
 local function setPrompt(p)
@@ -882,10 +1000,266 @@ local function sweepPrompts(restore)
     end
 end
 
+local function promptPos(p)
+    local par = p.Parent
+    if not par then return nil end
+    if par:IsA("BasePart") then return par.Position end
+    if par:IsA("Attachment") then return par.WorldPosition end
+    if par:IsA("Model") then return par:GetPivot().Position end
+    return nil
+end
+
+local function autoCandidate(p)
+    local a = string.lower(p.ActionText)
+    if PICK[a] then return true end
+    if OPEN[a] then
+        local m = p:FindFirstAncestorOfClass("Model")
+        local depth = 0
+        while m and depth < 4 do
+            local l = string.lower(m.Name)
+            if l:find("door", 1, true) then return false end
+            for _, w in ipairs(CONTAINER_WORDS) do
+                if l:find(w, 1, true) then return true end
+            end
+            local par = m.Parent
+            m = par and par:FindFirstAncestorOfClass("Model")
+            depth = depth + 1
+        end
+    end
+    return false
+end
+
+local function registerAuto(p)
+    if inCurrentRooms(p) and autoCandidate(p) then autoPrompts[p] = true end
+end
+
+local function triggerPrompt(p)
+    if type(fireproximityprompt) == "function" then
+        if pcall(fireproximityprompt, p) then return end
+    end
+    pcall(function() p:InputHoldBegin() end)
+    task.wait(p.HoldDuration + 0.05)
+    pcall(function() p:InputHoldEnd() end)
+end
+
+local function autoStep()
+    local char = LP.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local now = os.clock()
+    for p in pairs(autoPrompts) do
+        if not p.Parent then
+            autoPrompts[p] = nil
+        elseif p.Enabled then
+            local t = autoTried[p]
+            if not t or (t.n < 3 and now - t.t > 2) then
+                local pos = promptPos(p)
+                if pos and (pos - root.Position).Magnitude <= p.MaxActivationDistance then
+                    autoTried[p] = { t = now, n = (t and t.n or 0) + 1 }
+                    task.spawn(triggerPrompt, p)
+                end
+            end
+        end
+    end
+end
+
+local function getHum()
+    local c = LP.Character
+    return c and c:FindFirstChildOfClass("Humanoid")
+end
+
+local function setSpeed(on)
+    if not on then
+        local h = getHum()
+        if h and origSpeeds[h] ~= nil then
+            h.WalkSpeed = origSpeeds[h]
+            origSpeeds[h] = nil
+        end
+    end
+end
+
+local function setNoclip(on)
+    if not on then
+        for p in pairs(noclipParts) do
+            if p.Parent then pcall(function() p.CanCollide = true end) end
+            noclipParts[p] = nil
+        end
+    end
+end
+
+local function playerStep()
+    if S.SpeedOn then
+        local h = getHum()
+        if h then
+            if origSpeeds[h] == nil then origSpeeds[h] = h.WalkSpeed end
+            if h.WalkSpeed ~= S.SpeedValue then h.WalkSpeed = S.SpeedValue end
+        end
+    end
+    if S.Noclip then
+        local c = LP.Character
+        if c then
+            for _, p in ipairs(c:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then
+                    noclipParts[p] = true
+                    p.CanCollide = false
+                end
+            end
+        end
+    end
+end
+
+local fc = { active = false, yaw = 0, pitch = 0, pos = Vector3.new() }
+
+local function setControls(on)
+    pcall(function()
+        local ps = LP:FindFirstChild("PlayerScripts")
+        local mod = ps and ps:FindFirstChild("PlayerModule")
+        if mod then
+            local ctl = require(mod):GetControls()
+            if on then ctl:Enable() else ctl:Disable() end
+        end
+    end)
+end
+
+local function freecamStep(dt)
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    if cam.CameraType ~= Enum.CameraType.Scriptable then
+        cam.CameraType = Enum.CameraType.Scriptable
+    end
+    if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+        UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+        local d = UserInputService:GetMouseDelta()
+        fc.yaw = fc.yaw - d.X * 0.003
+        fc.pitch = math.clamp(fc.pitch - d.Y * 0.003, -1.5, 1.5)
+    else
+        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+    end
+    local rot = CFrame.fromOrientation(fc.pitch, fc.yaw, 0)
+    local mx, my, mz = 0, 0, 0
+    if UserInputService:GetFocusedTextBox() == nil then
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then mz = mz - 1 end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then mz = mz + 1 end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then mx = mx - 1 end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then mx = mx + 1 end
+        if UserInputService:IsKeyDown(Enum.KeyCode.E) then my = my + 1 end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Q) then my = my - 1 end
+    end
+    local speed = S.FreecamSpeed
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then speed = speed * 3 end
+    local dir = rot:VectorToWorldSpace(Vector3.new(mx, 0, mz)) + Vector3.new(0, my, 0)
+    fc.pos = fc.pos + dir * speed * dt
+    cam.CFrame = CFrame.new(fc.pos) * rot
+end
+
+local function setFreecam(on)
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    if on and not fc.active then
+        fc.active = true
+        fc.prevType = cam.CameraType
+        local cf = cam.CFrame
+        fc.pos = cf.Position
+        local rx, ry = cf:ToOrientation()
+        fc.pitch, fc.yaw = rx, ry
+        cam.CameraType = Enum.CameraType.Scriptable
+        setControls(false)
+        RunService:BindToRenderStep("open2_freecam", Enum.RenderPriority.Last.Value, freecamStep)
+    elseif (not on) and fc.active then
+        fc.active = false
+        pcall(function() RunService:UnbindFromRenderStep("open2_freecam") end)
+        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+        setControls(true)
+        cam.CameraType = fc.prevType or Enum.CameraType.Custom
+        local h = getHum()
+        if h then cam.CameraSubject = h end
+    end
+end
+
+local bridgeFolder = Instance.new("Folder")
+bridgeFolder.Name = "open2_bridge"
+bridgeFolder.Parent = workspace
+local bridgeParts = {}
+
+local function removeBridge(room)
+    local p = bridgeParts[room]
+    if p then
+        p:Destroy()
+        bridgeParts[room] = nil
+    end
+end
+
+local function hasBridgeName(inst, room)
+    local cur = inst
+    while cur and cur ~= room do
+        if string.find(string.lower(cur.Name), "bridge", 1, true) then return true end
+        cur = cur.Parent
+    end
+    return false
+end
+
+local function buildBridge(room)
+    if not S.Bridge or bridgeParts[room] then return end
+    local n = tonumber(room.Name)
+    if not n or n < BRIDGE_MIN or n > BRIDGE_MAX then return end
+    task.spawn(function()
+        task.wait(1.5)
+        if not S.Bridge or not room.Parent or bridgeParts[room] then return end
+        local base = room:GetPivot()
+        local minX, minZ, maxX, maxZ, maxY = math.huge, math.huge, -math.huge, -math.huge, -math.huge
+        local found = 0
+        for _, p in ipairs(room:GetDescendants()) do
+            if p:IsA("BasePart") and hasBridgeName(p, room) then
+                found = found + 1
+                local rel = base:ToObjectSpace(p.CFrame)
+                local h = p.Size / 2
+                for sx = -1, 1, 2 do
+                    for sy = -1, 1, 2 do
+                        for sz = -1, 1, 2 do
+                            local c = rel * Vector3.new(sx * h.X, sy * h.Y, sz * h.Z)
+                            if c.X < minX then minX = c.X end
+                            if c.X > maxX then maxX = c.X end
+                            if c.Z < minZ then minZ = c.Z end
+                            if c.Z > maxZ then maxZ = c.Z end
+                            if c.Y > maxY then maxY = c.Y end
+                        end
+                    end
+                end
+            end
+        end
+        if found == 0 then
+            notify("Bridge: no bridge parts in room " .. n, "bridge" .. n)
+            return
+        end
+        local part = Instance.new("Part")
+        part.Name = "open2_bridge"
+        part.Anchored = true
+        part.CanCollide = true
+        part.CanQuery = false
+        part.CanTouch = false
+        part.CastShadow = false
+        part.Transparency = 1
+        part.Size = Vector3.new(maxX - minX, 1, maxZ - minZ)
+        part.CFrame = base * CFrame.new((minX + maxX) / 2, maxY - 0.5, (minZ + maxZ) / 2)
+        part.Parent = bridgeFolder
+        bridgeParts[room] = part
+        notify("Bridge filled - room " .. n, "bridge" .. n)
+    end)
+end
+local function setBridge(on)
+    local cr = workspace:FindFirstChild("CurrentRooms")
+    if not cr then return end
+    if on then
+        for _, r in ipairs(cr:GetChildren()) do buildBridge(r) end
+    else
+        for room in pairs(bridgeParts) do removeBridge(room) end
+    end
+end
+
 local function tryPromptItem(p)
     if not isFloor2() or not inCurrentRooms(p) then return end
     local m = p:FindFirstAncestorOfClass("Model")
-    if not m or tracked[m] or SKIP_MODELS[m.Name] then return end
+    if not m or tracked[m] or SKIP_MODELS[m.Name] or isCoin(m.Name) then return end
     if classify(m.Name) or ANCHORS[m.Name] then return end
     if m.Parent == workspace:FindFirstChild("CurrentRooms") then return end
     if #m:GetDescendants() > 80 then return end
@@ -917,29 +1291,54 @@ local function handle(inst)
             return
         end
         local it = ITEMS[n]
-        if it and isFloor2() and inCurrentRooms(inst) then addEntry(inst, "item", it) end
+        if it then
+            if isFloor2() and inCurrentRooms(inst) then addEntry(inst, "item", it) end
+            return
+        end
+        if HIDE_NAMES[n] and (S.HideESP or S.HideHL) and inCurrentRooms(inst) then
+            addEntry(inst, "hide", humanize(n))
+        end
     elseif inst:IsA("ProximityPrompt") then
         setPrompt(inst)
         local a = string.lower(inst.ActionText)
-        if S.AutoItems and PICK[a] then
+        if S.ItemScan and PICK[a] then
             tryPromptItem(inst)
-        elseif S.HideESP and a == "hide" then
+        elseif (S.HideESP or S.HideHL) and a == "hide" then
             tryPromptHide(inst)
         end
+        registerAuto(inst)
     elseif inst:IsA("Light") or inst:IsA("Fire") then
         if lightsOff() then killLight(inst) end
     end
 end
 
-connect(workspace.DescendantAdded, handle)
-
 local function watchRooms(cr)
-    connect(cr.ChildAdded, function(room) trackDoor(room) end)
-    connect(cr.ChildRemoved, function(room) removeDoor(room) end)
-    for _, r in ipairs(cr:GetChildren()) do trackDoor(r) end
+    connect(cr.ChildAdded, function(room)
+        trackDoor(room)
+        buildBridge(room)
+    end)
+    connect(cr.ChildRemoved, function(room)
+        removeDoor(room)
+        removeBridge(room)
+    end)
+    for _, r in ipairs(cr:GetChildren()) do
+        trackDoor(r)
+        buildBridge(r)
+    end
 end
 
-do
+local function fullSweep()
+    local n = 0
+    for _, d in ipairs(workspace:GetDescendants()) do
+        handle(d)
+        n = n + 1
+        if n % chunkSize() == 0 then task.wait() end
+    end
+end
+
+local function startLoops()
+    connect(workspace.DescendantAdded, handle)
+
     local cr = workspace:FindFirstChild("CurrentRooms")
     if cr then
         watchRooms(cr)
@@ -953,142 +1352,150 @@ do
         end)
         conns[#conns + 1] = c
     end
-end
 
-local function fullSweep()
-    local n = 0
-    for _, d in ipairs(workspace:GetDescendants()) do
-        handle(d)
-        n = n + 1
-        if n % chunkSize() == 0 then task.wait() end
-    end
-end
-task.spawn(fullSweep)
-local a1, a2, a3, a4 = 0, 0, 0, 0
-local wasF2 = false
-local tracersShown = false
+    local a1, a2, a3, a4, a5 = 0, 0, 0, 0, 0
+    local wasF2 = false
+    local tracersShown = false
 
-connect(RunService.Heartbeat, function(dt)
-    a1, a2, a3, a4 = a1 + dt, a2 + dt, a3 + dt, a4 + dt
-    local cam = workspace.CurrentCamera
+    connect(RunService.Heartbeat, function(dt)
+        a1, a2, a3, a4, a5 = a1 + dt, a2 + dt, a3 + dt, a4 + dt, a5 + dt
+        local cam = workspace.CurrentCamera
 
-    if a1 >= (S.Flash and 0.25 or 0.1) then
-        a1 = 0
-        local pos = cam and cam.CFrame.Position
-        for m, e in pairs(tracked) do
-            local part = e.part
-            if part then
-                if not part:IsDescendantOf(workspace) then
-                    local na = getAnchor(m)
-                    if na then
-                        e.part = na
-                        part = na
-                        e.bb.Adornee = na
+        if a1 >= (S.Flash and 0.25 or 0.1) then
+            a1 = 0
+            local pos = cam and cam.CFrame.Position
+            for m, e in pairs(tracked) do
+                local part = e.part
+                if part then
+                    if not part:IsDescendantOf(workspace) then
+                        local na = getAnchor(m)
+                        if na then
+                            e.part = na
+                            part = na
+                            e.bb.Adornee = na
+                        end
                     end
-                end
-                if pos then
-                    e.dist = (part.Position - pos).Magnitude
-                    if e.label and e.bb.Enabled then
-                        local d = math.floor(e.dist)
-                        if d ~= e.lastD or e.lastShow ~= S.Dist then
-                            e.lastD = d
-                            e.lastShow = S.Dist
-                            e.label.Text = S.Dist and (e.name .. "  [" .. d .. "m]") or e.name
+                    if pos then
+                        e.dist = (part.Position - pos).Magnitude
+                        if e.label and e.bb.Enabled then
+                            local d = math.floor(e.dist)
+                            if d ~= e.lastD or e.lastShow ~= S.Dist then
+                                e.lastD = d
+                                e.lastShow = S.Dist
+                                e.label.Text = S.Dist and (e.name .. "  [" .. d .. "m]") or e.name
+                            end
                         end
                     end
                 end
             end
         end
-    end
 
-    if a2 >= 0.5 then
-        a2 = 0
-        for m, e in pairs(tracked) do
-            if e.kind == "mon" then updateHead(m, e) end
+        if a2 >= 0.5 then
+            a2 = 0
+            for m, e in pairs(tracked) do
+                if e.kind == "mon" then updateHead(m, e) end
+            end
+            reconcile()
         end
-        reconcile()
-    end
 
-    if a3 >= 0.3 then
-        a3 = 0
-        local f2 = isFloor2()
-        if S.Gamma and f2 then
-            applyGamma()
-            if not wasF2 then task.spawn(sweepLights) end
+        if a3 >= 0.3 then
+            a3 = 0
+            local f2 = isFloor2()
+            if S.Gamma and f2 then
+                applyGamma()
+                if not wasF2 then task.spawn(sweepLights) end
+            end
+            wasF2 = f2
         end
-        wasF2 = f2
-    end
 
-    if a4 >= 1 then
-        a4 = 0
-        if S.Flash then
-            applyFlash()
-            stopOtherAnimations()
-        end
-    end
-end)
-
-connect(RunService.RenderStepped, function()
-    for e in pairs(heads) do
-        local p = e.part
-        if p and e.head and p.Parent and e.offset then
-            e.head.CFrame = p.CFrame * e.offset
-        end
-    end
-
-    if S.Tracers then
-        local cam = workspace.CurrentCamera
-        if cam then
-            tracersShown = true
-            local vp = cam.ViewportSize
-            local ox, oy = vp.X / 2, vp.Y
-            for _, e in pairs(tracked) do
-                if e.kind == "mon" and e.part and e.hl and e.bb.Enabled then
-                    local f = e.tracer
-                    if not f then
-                        f = Instance.new("Frame")
-                        f.AnchorPoint = Vector2.new(0.5, 0.5)
-                        f.BackgroundColor3 = WHITE
-                        f.BackgroundTransparency = 0.35
-                        f.BorderSizePixel = 0
-                        f.Parent = tracerFolder
-                        e.tracer = f
+        if a4 >= 1 then
+            a4 = 0
+            if S.Flash then
+                applyFlash()
+                if S.FlAnim then stopOtherAnimations() end
+                if S.FlGameHL then
+                    for h in pairs(flashHL) do
+                        if h.Parent and h.Enabled then h.Enabled = false end
                     end
-                    local pt = cam:WorldToViewportPoint(e.part.Position)
-                    local x, y = pt.X, pt.Y
-                    if pt.Z < 0 then
-                        x = vp.X - x
-                        y = vp.Y - y
-                    end
-                    x = math.clamp(x, 8, vp.X - 8)
-                    y = math.clamp(y, 8, vp.Y - 8)
-                    local dx, dy = x - ox, y - oy
-                    local len = math.sqrt(dx * dx + dy * dy)
-                    f.Position = UDim2.fromOffset(ox + dx / 2, oy + dy / 2)
-                    f.Size = UDim2.fromOffset(len, 1.5)
-                    f.Rotation = math.deg(math.atan2(dy, dx))
-                    f.Visible = true
-                elseif e.tracer then
-                    e.tracer.Visible = false
                 end
             end
         end
-    elseif tracersShown then
-        tracersShown = false
-        for _, e in pairs(tracked) do
-            if e.tracer then e.tracer.Visible = false end
+
+        if a5 >= 0.25 then
+            a5 = 0
+            if S.AutoCollect then autoStep() end
         end
-    end
-end)
+    end)
 
-task.spawn(function()
-    while running do
-        task.wait(S.Flash and 60 or 30)
-        if not running then break end
-        fullSweep()
-    end
-end)
+    connect(RunService.Stepped, function()
+        if S.SpeedOn or S.Noclip then playerStep() end
+    end)
 
+    connect(RunService.RenderStepped, function()
+        for e in pairs(heads) do
+            local p = e.part
+            if p and e.head and p.Parent and e.offset then
+                e.head.CFrame = p.CFrame * e.offset
+            end
+        end
+
+        if S.Tracers then
+            local cam = workspace.CurrentCamera
+            if cam then
+                tracersShown = true
+                local vp = cam.ViewportSize
+                local ox, oy = vp.X / 2, vp.Y
+                for _, e in pairs(tracked) do
+                    if e.kind == "mon" and e.part and e.hl and e.bb.Enabled then
+                        local f = e.tracer
+                        if not f then
+                            f = Instance.new("Frame")
+                            f.AnchorPoint = Vector2.new(0.5, 0.5)
+                            f.BackgroundColor3 = WHITE
+                            f.BackgroundTransparency = 0.35
+                            f.BorderSizePixel = 0
+                            f.Parent = tracerFolder
+                            e.tracer = f
+                        end
+                        local pt = cam:WorldToViewportPoint(e.part.Position)
+                        local x, y = pt.X, pt.Y
+                        if pt.Z < 0 then
+                            x = vp.X - x
+                            y = vp.Y - y
+                        end
+                        x = math.clamp(x, 8, vp.X - 8)
+                        y = math.clamp(y, 8, vp.Y - 8)
+                        local dx, dy = x - ox, y - oy
+                        local len = math.sqrt(dx * dx + dy * dy)
+                        f.Position = UDim2.fromOffset(ox + dx / 2, oy + dy / 2)
+                        f.Size = UDim2.fromOffset(len, 1.5)
+                        f.Rotation = math.deg(math.atan2(dy, dx))
+                        f.Visible = true
+                    elseif e.tracer then
+                        e.tracer.Visible = false
+                    end
+                end
+            end
+        elseif tracersShown then
+            tracersShown = false
+            for _, e in pairs(tracked) do
+                if e.tracer then e.tracer.Visible = false end
+            end
+        end
+    end)
+
+    task.spawn(function()
+        while running do
+            task.wait(S.Flash and 60 or 30)
+            if not running then break end
+            safe("sweep", fullSweep)
+        end
+    end)
+
+    task.spawn(function() safe("scan", fullSweep) end)
+end
+
+local function buildUI()
 local WIN_W, WIN_H = 580, 340
 local UI_SCALES = { Small = 0.85, Medium = 1, Large = 1.15 }
 
@@ -1144,7 +1551,7 @@ win.ClipsDescendants = true
 win.Active = true
 win.Visible = false
 win.Parent = gui
-corner(win, 12)
+corner(win, 6)
 outline(win)
 
 local uiScale = Instance.new("UIScale")
@@ -1166,10 +1573,6 @@ local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 36)
 topBar.BackgroundTransparency = 1
 topBar.Parent = win
-
-local titleLb = textLabel(topBar, "open2  |  DOORS Floor 2", 15, WHITE, Enum.TextXAlignment.Center)
-titleLb.Size = UDim2.new(1, 0, 1, 0)
-bold(titleLb)
 
 local divider = Instance.new("Frame")
 divider.Position = UDim2.fromOffset(8, 36)
@@ -1207,7 +1610,7 @@ side.Size = UDim2.new(0, 132, 1, -16)
 side.BackgroundColor3 = C_SIDE
 side.BorderSizePixel = 0
 side.Parent = body
-corner(side, 10)
+corner(side, 4)
 outline(side)
 
 local sidePad = Instance.new("UIPadding", side)
@@ -1251,10 +1654,9 @@ local function newTab(name)
     b.TextColor3 = GREY
     b.TextXAlignment = Enum.TextXAlignment.Left
     b.Parent = side
-    corner(b, 8)
+    corner(b, 4)
     local pad = Instance.new("UIPadding", b)
     pad.PaddingLeft = UDim.new(0, 12)
-
     local page = Instance.new("ScrollingFrame")
     page.Size = UDim2.new(1, 0, 1, 0)
     page.BackgroundTransparency = 1
@@ -1290,7 +1692,7 @@ local function newRow(page, height)
     r.BorderSizePixel = 0
     r.LayoutOrder = nextOrder(page)
     r.Parent = page
-    corner(r, 8)
+    corner(r, 4)
     outline(r)
     return r
 end
@@ -1312,6 +1714,7 @@ local function addSection(page, title)
     l.LayoutOrder = nextOrder(page)
     bold(l)
 end
+
 local function addToggle(page, title, sub, key, cb)
     local r = newRow(page, sub and 46 or 38)
     rowTexts(r, title, sub)
@@ -1319,17 +1722,17 @@ local function addToggle(page, title, sub, key, cb)
     local track = Instance.new("Frame")
     track.AnchorPoint = Vector2.new(1, 0.5)
     track.Position = UDim2.new(1, -12, 0.5, 0)
-    track.Size = UDim2.fromOffset(40, 20)
+    track.Size = UDim2.fromOffset(38, 20)
     track.BorderSizePixel = 0
     track.Parent = r
-    corner(track, 10)
+    corner(track, 5)
 
     local knob = Instance.new("Frame")
     knob.AnchorPoint = Vector2.new(0, 0.5)
     knob.Size = UDim2.fromOffset(14, 14)
     knob.BorderSizePixel = 0
     knob.Parent = track
-    corner(knob, 7)
+    corner(knob, 3)
 
     local function paint(animate)
         local on = S[key]
@@ -1356,7 +1759,10 @@ local function addToggle(page, title, sub, key, cb)
     hit.MouseButton1Click:Connect(function()
         S[key] = not S[key]
         paint(true)
-        if cb then task.spawn(cb, S[key]) end
+        if cb then
+            local on = S[key]
+            task.spawn(function() safe(key, cb, on) end)
+        end
         reconcile()
         scheduleSave()
     end)
@@ -1431,7 +1837,19 @@ local function addSlider(page, title, key, min, max, cb)
     end)
 end
 
-local function addDropdown(page, title, options, key, cb)
+local function newHead(box, height)
+    local head = Instance.new("Frame")
+    head.Size = UDim2.new(1, 0, 0, height)
+    head.BackgroundColor3 = C_ROW
+    head.BorderSizePixel = 0
+    head.LayoutOrder = 1
+    head.Parent = box
+    corner(head, 4)
+    outline(head)
+    return head
+end
+
+local function newBox(page)
     local box = Instance.new("Frame")
     box.Size = UDim2.new(1, 0, 0, 0)
     box.AutomaticSize = Enum.AutomaticSize.Y
@@ -1441,15 +1859,12 @@ local function addDropdown(page, title, options, key, cb)
     local bl = Instance.new("UIListLayout", box)
     bl.Padding = UDim.new(0, 4)
     bl.SortOrder = Enum.SortOrder.LayoutOrder
+    return box
+end
 
-    local head = Instance.new("Frame")
-    head.Size = UDim2.new(1, 0, 0, 38)
-    head.BackgroundColor3 = C_ROW
-    head.BorderSizePixel = 0
-    head.LayoutOrder = 1
-    head.Parent = box
-    corner(head, 8)
-    outline(head)
+local function addDropdown(page, title, options, key, cb)
+    local box = newBox(page)
+    local head = newHead(box, 38)
     rowTexts(head, title, nil)
 
     local val = Instance.new("TextButton")
@@ -1463,7 +1878,7 @@ local function addDropdown(page, title, options, key, cb)
     val.TextColor3 = WHITE
     val.AutoButtonColor = false
     val.Parent = head
-    corner(val, 6)
+    corner(val, 4)
     outline(val)
 
     local list = Instance.new("Frame")
@@ -1494,7 +1909,7 @@ local function addDropdown(page, title, options, key, cb)
         ob.TextSize = 14
         ob.TextColor3 = WHITE
         ob.Parent = list
-        corner(ob, 8)
+        corner(ob, 4)
         outline(ob)
         ob.MouseButton1Click:Connect(function()
             S[key] = opt
@@ -1512,6 +1927,42 @@ local function addDropdown(page, title, options, key, cb)
     paint()
 end
 
+local function addCollapsible(page, title, sub, builder)
+    local box = newBox(page)
+    local head = newHead(box, sub and 46 or 38)
+    rowTexts(head, title, sub)
+
+    local arrow = textLabel(head, "v", 14, GREY, Enum.TextXAlignment.Right)
+    arrow.AnchorPoint = Vector2.new(1, 0.5)
+    arrow.Position = UDim2.new(1, -14, 0.5, 0)
+    arrow.Size = UDim2.fromOffset(20, 20)
+
+    local content = Instance.new("Frame")
+    content.Size = UDim2.new(1, 0, 0, 0)
+    content.AutomaticSize = Enum.AutomaticSize.Y
+    content.BackgroundTransparency = 1
+    content.Visible = false
+    content.LayoutOrder = 2
+    content.Parent = box
+    local cl = Instance.new("UIListLayout", content)
+    cl.Padding = UDim.new(0, 4)
+    cl.SortOrder = Enum.SortOrder.LayoutOrder
+    local cp = Instance.new("UIPadding", content)
+    cp.PaddingLeft = UDim.new(0, 10)
+    pageOrder[content] = 0
+    builder(content)
+
+    local hit = Instance.new("TextButton")
+    hit.Size = UDim2.new(1, 0, 1, 0)
+    hit.BackgroundTransparency = 1
+    hit.Text = ""
+    hit.Parent = head
+    hit.MouseButton1Click:Connect(function()
+        content.Visible = not content.Visible
+        arrow.Text = content.Visible and "^" or "v"
+    end)
+end
+
 local function addAction(page, title, sub, btnText, cb)
     local r = newRow(page, sub and 46 or 38)
     rowTexts(r, title, sub)
@@ -1526,7 +1977,7 @@ local function addAction(page, title, sub, btnText, cb)
     b.TextSize = 14
     b.TextColor3 = BLACK
     b.Parent = r
-    corner(b, 8)
+    corner(b, 4)
     b.MouseButton1Click:Connect(function() task.spawn(cb, b) end)
     return b
 end
@@ -1539,7 +1990,7 @@ local function addInfo(page, str)
     r.BorderSizePixel = 0
     r.LayoutOrder = nextOrder(page)
     r.Parent = page
-    corner(r, 8)
+    corner(r, 4)
     outline(r)
     local pad = Instance.new("UIPadding", r)
     pad.PaddingTop = UDim.new(0, 8)
@@ -1569,58 +2020,104 @@ local function refreshAll()
     applyTextSize()
     setDoorsVisible()
     setGamma(S.Gamma)
-    setFlash(S.Flash)
+    refreshFlash()
+    setBridge(S.Bridge)
+    setSpeed(S.SpeedOn)
+    setNoclip(S.Noclip)
+    setFreecam(S.Freecam)
     task.spawn(sweepPrompts, not S.Instant)
     reconcile()
 end
 
+local function rescanIf(on)
+    if on then task.spawn(fullSweep) end
+end
+
+local function flashOpt()
+    if S.Flash then task.spawn(refreshFlash) end
+end
+
 local pVis = newTab("Visuals")
 local pFloor = newTab("Floor 2")
+local pPlayer = newTab("Player")
 local pEnt = newTab("Entities")
 local pFlash = newTab("Flash")
-local pMisc = newTab("Misc")
 local pSet = newTab("Settings")
 
-addSection(pVis, "Entities")
-addToggle(pVis, "Monster ESP", "Name label above every entity", "MonESP")
-addToggle(pVis, "Monster Highlight", "White overlay, visible through walls", "MonHL")
-addToggle(pVis, "Tracers", "Lines from the screen bottom to entities", "Tracers")
-addToggle(pVis, "Show Distance", "Distance in meters on every label", "Dist")
-addSection(pVis, "Objects")
-addToggle(pVis, "Door ESP", "Door numbers", "DoorESP")
-addToggle(pVis, "Hiding Spot ESP", "Labels on spots with a Hide prompt", "HideESP", function(on)
-    if on then fullSweep() end
+safe("tab Visuals", function()
+    addSection(pVis, "Entities")
+    addToggle(pVis, "Monster ESP", "Name label above every entity", "MonESP")
+    addToggle(pVis, "Monster Highlight", "White overlay, visible through walls", "MonHL")
+    addToggle(pVis, "Tracers", "Lines from the screen bottom to entities", "Tracers")
+    addToggle(pVis, "Show Distance", "Distance in meters on every label", "Dist")
+    addSection(pVis, "Objects")
+    addToggle(pVis, "Door ESP", "Door number read from the door sign", "DoorESP")
+    addToggle(pVis, "Hiding Spot ESP", "Name labels on wardrobes and lockers", "HideESP", rescanIf)
+    addToggle(pVis, "Hiding Spot Highlight", "White overlay on hiding spots", "HideHL", rescanIf)
+    addSection(pVis, "Size")
+    addSlider(pVis, "ESP Text Size", "TextSize", 12, 26, applyTextSize)
 end)
-addSection(pVis, "Size")
-addSlider(pVis, "ESP Text Size", "TextSize", 12, 26, applyTextSize)
-
-addSection(pFloor, "Items")
-addToggle(pFloor, "Item ESP", "Name labels on items", "ItemESP")
-addToggle(pFloor, "Item Highlight", "White overlay on every item", "ItemHL")
-addToggle(pFloor, "Auto-detect Items", "Also detects anything with a Collect prompt", "AutoItems", function(on)
-    if on then fullSweep() end
-end)
-addSection(pFloor, "The Mines")
-addToggle(pFloor, "Anchor Highlight", "White overlay on Anchor machines", "Anchor")
-addToggle(pFloor, "Floor 2 Only", "Gamma and items only run on The Mines", "Floor2Only")
-addSection(pFloor, "Lighting")
-addToggle(pFloor, "Gamma (Full Light)", "No shadows, no dark effects, lights off", "Gamma", setGamma)
-
-addSection(pEnt, "Alerts")
-addToggle(pEnt, "Spawn Alerts", "Notification feed on the left side", "Notify")
-addToggle(pEnt, "Alert Details", "Show direction and distance in alerts", "AlertInfo")
-
-addSection(pFlash, "Performance")
-addToggle(pFlash, "Reduce Frame Rate Jitter", "For low-end devices, off by default", "Flash", setFlash)
-addInfo(pFlash, "Turns off shadows, soft shadows and reflections. Disables lights, particles and trails. Removes the sky and clouds. Turns off blur and post effects. Stops other players' animations. Lowers graphics quality. Slows down background scans. Everything is restored when turned off.")
-
-addSection(pMisc, "Interaction")
-addToggle(pMisc, "Instant Interact", "Hold prompts trigger instantly", "Instant", function(on)
-    sweepPrompts(not on)
+    safe("tab Floor 2", function()
+    addSection(pFloor, "Items")
+    addToggle(pFloor, "Item ESP", "Name labels on items", "ItemESP")
+    addToggle(pFloor, "Item Highlight", "White overlay on every item, coins excluded", "ItemHL")
+    addToggle(pFloor, "Auto-detect Items", "Also detects anything with a Collect prompt", "ItemScan", rescanIf)
+    addSection(pFloor, "The Mines")
+    addToggle(pFloor, "Anchor Highlight", "White overlay on Anchor machines", "Anchor")
+    addToggle(pFloor, "Bridge Fill", "Invisible floor over bridge gaps in rooms 141 to 150", "Bridge", setBridge)
+    addToggle(pFloor, "Floor 2 Only", "Gamma and items only run on The Mines", "Floor2Only")
+    addSection(pFloor, "Lighting")
+    addToggle(pFloor, "Gamma (Full Light)", "No shadows, no dark effects, lights off", "Gamma", setGamma)
 end)
 
-addSection(pSet, "Interface")
-do
+safe("tab Player", function()
+    addSection(pPlayer, "Movement")
+    addToggle(pPlayer, "Custom Speed", "Off keeps your original speed", "SpeedOn", setSpeed)
+    addSlider(pPlayer, "Speed Value", "SpeedValue", 0, 350)
+    addToggle(pPlayer, "Noclip", "Walk through walls", "Noclip", setNoclip)
+    addSection(pPlayer, "Camera")
+    addToggle(pPlayer, "Freecam", "WASD move, Q/E down and up, right mouse to look, Shift faster", "Freecam", setFreecam)
+    addSlider(pPlayer, "Freecam Speed", "FreecamSpeed", 10, 200)
+    addSection(pPlayer, "Interaction")
+    addToggle(pPlayer, "Instant Interact", "Hold prompts trigger instantly", "Instant", function(on)
+        sweepPrompts(not on)
+    end)
+    addToggle(pPlayer, "Auto Item", "Opens boxes and drawers, collects items in range", "AutoCollect", function(on)
+        if on then
+            task.spawn(fullSweep)
+            if type(fireproximityprompt) ~= "function" then
+                notify("No fireproximityprompt, using fallback", "fpp")
+            end
+        end
+    end)
+end)
+
+safe("tab Entities", function()
+    addSection(pEnt, "Alerts")
+    addToggle(pEnt, "Spawn Alerts", "Notification feed on the left side", "Notify")
+    addToggle(pEnt, "Alert Details", "Show direction and distance in alerts", "AlertInfo")
+end)
+
+safe("tab Flash", function()
+    addSection(pFlash, "Performance")
+    addToggle(pFlash, "Frame", "Reduces frame rate jitter on low-end devices", "Flash", function() refreshFlash() end)
+    addCollapsible(pFlash, "Settings", "Choose what Frame turns off", function(c)
+        addToggle(c, "Lights", "Point, spot and surface lights", "FlLights", flashOpt)
+        addToggle(c, "Shadows", "Global, soft and part shadows", "FlShadows", flashOpt)
+        addToggle(c, "Shaders and Effects", "Bloom, blur, color and depth effects", "FlEffects", flashOpt)
+        addToggle(c, "Reflections", "Environment reflections", "FlReflect", flashOpt)
+        addToggle(c, "Sky and Fog", "Sky, clouds and atmosphere", "FlSky", flashOpt)
+        addToggle(c, "Particles and Trails", "Smoke, sparks and trails", "FlParticles", flashOpt)
+        addToggle(c, "Game Item Highlights", "Built-in highlights such as fuses", "FlGameHL", flashOpt)
+        addToggle(c, "Animations", "Other players' animations", "FlAnim", flashOpt)
+        addToggle(c, "Graphics Quality", "Lowest quality level", "FlQuality", flashOpt)
+        addToggle(c, "Decals and Textures", "Hides surface images", "FlDecals", flashOpt)
+    end)
+    addInfo(pFlash, "Everything Frame changes is restored when it is turned off. Background scans also run less often while it is on.")
+end)
+
+safe("tab Settings", function()
+    addSection(pSet, "Interface")
     local r = newRow(pSet, 38)
     rowTexts(r, "Menu Key", nil)
     keyBtn = Instance.new("TextButton")
@@ -1634,39 +2131,42 @@ do
     keyBtn.TextSize = 14
     keyBtn.TextColor3 = WHITE
     keyBtn.Parent = r
-    corner(keyBtn, 8)
+    corner(keyBtn, 4)
     outline(keyBtn)
     keyBtn.MouseButton1Click:Connect(function()
         listeningKey = true
         keyBtn.Text = "Press key"
     end)
-end
-addDropdown(pSet, "UI Scale", { "Small", "Medium", "Large" }, "UIScale", applyScale)
-addSection(pSet, "Config")
-addAction(pSet, "Save Config", fsOk and "Saved automatically on every change" or "Not supported by this executor", "Save", function()
-    notify(saveConfig() and "Config saved" or "Config saving is not supported", "cfg")
-end)
-addAction(pSet, "Load Config", nil, "Load", function()
-    if loadConfig() then
+    addDropdown(pSet, "UI Scale", { "Small", "Medium", "Large" }, "UIScale", applyScale)
+    addSection(pSet, "Config")
+    addAction(pSet, "Save Config", fsOk and "Also saved automatically" or "Not supported by this executor", "Save", function()
+        notify(saveConfig() and "Config saved" or "Config saving is not supported", "cfg")
+    end)
+    addAction(pSet, "Load Config", nil, "Load", function()
+        if loadConfig() then
+            refreshAll()
+            notify("Config loaded", "cfg")
+        else
+            notify("No saved config found", "cfg")
+        end
+    end)
+    addAction(pSet, "Reset Config", "Restore default settings", "Reset", function()
+        for k, v in pairs(DEFAULTS) do S[k] = v end
         refreshAll()
-        notify("Config loaded", "cfg")
-    else
-        notify("No saved config found", "cfg")
-    end
-end)
-addAction(pSet, "Reset Config", "Restore default settings", "Reset", function()
-    for k, v in pairs(DEFAULTS) do S[k] = v end
-    refreshAll()
-    scheduleSave()
-    notify("Settings reset", "cfg")
-end)
-addSection(pSet, "Script")
-addAction(pSet, "Rescan", "Scan the map again", "Scan", function()
-    fullSweep()
-    notify("Rescan complete", "rescan")
-end)
-addAction(pSet, "Unload", "Remove open2 and restore the game", "Unload", function()
-    genv.open2_unload()
+        scheduleSave()
+        notify("Settings reset", "cfg")
+    end)
+    addSection(pSet, "Script")
+    addAction(pSet, "Rescan", "Scan the map again", "Scan", function()
+        fullSweep()
+        notify("Rescan complete", "rescan")
+    end)
+    addAction(pSet, "Unload", "Remove the script and restore the game", "Unload", function()
+        genv.open2_unload()
+    end)
+    addInfo(pSet, "UI parent: " .. parentKind
+        .. "   |   Config files: " .. (fsOk and "yes" or "no")
+        .. "   |   fireproximityprompt: " .. (type(fireproximityprompt) == "function" and "yes" or "no"))
 end)
 
 selectTab("Visuals")
@@ -1703,7 +2203,7 @@ closeBtn.MouseButton1Click:Connect(function() win.Visible = false end)
 
 local function toggleMenu() win.Visible = not win.Visible end
 
-connect(UserInputService.InputBegan, function(i, gp)
+connect(UserInputService.InputBegan, function(i)
     if listeningKey then
         if i.UserInputType == Enum.UserInputType.Keyboard then
             listeningKey = false
@@ -1711,11 +2211,13 @@ connect(UserInputService.InputBegan, function(i, gp)
                 S.MenuKey = i.KeyCode.Name
                 scheduleSave()
             end
-            keyBtn.Text = S.MenuKey
+            if keyBtn then keyBtn.Text = S.MenuKey end
         end
         return
     end
-    if not gp and i.KeyCode == menuKeyCode() then toggleMenu() end
+    if i.KeyCode == menuKeyCode() and UserInputService:GetFocusedTextBox() == nil then
+        toggleMenu()
+    end
 end)
 
 if not UserInputService.KeyboardEnabled then
@@ -1729,9 +2231,10 @@ if not UserInputService.KeyboardEnabled then
     mb.Font = Enum.Font.Nunito
     mb.TextSize = 14
     mb.Parent = gui
-    corner(mb, 14)
+    corner(mb, 4)
     outline(mb)
     mb.MouseButton1Click:Connect(toggleMenu)
+end    
 end
 
 genv.open2_unload = function()
@@ -1740,6 +2243,10 @@ genv.open2_unload = function()
     genv.open2_unload = nil
     S.Gamma = false
     S.Flash = false
+    S.Bridge = false
+    pcall(setFreecam, false)
+    pcall(setSpeed, false)
+    pcall(setNoclip, false)
     pcall(restoreGamma)
     pcall(restoreFlash)
     pcall(restoreLights)
@@ -1747,9 +2254,19 @@ genv.open2_unload = function()
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
     for m in pairs(tracked) do pcall(removeEntry, m) end
     for room in pairs(doors) do pcall(removeDoor, room) end
+    for room in pairs(bridgeParts) do pcall(removeBridge, room) end
+    pcall(function() bridgeFolder:Destroy() end)
     pcall(function() holder:Destroy() end)
     pcall(function() gui:Destroy() end)
 end
 
-if S.Flash then setFlash(true) end
+local okUI, errUI = pcall(buildUI)
+if not okUI then
+    warn("[open2] UI: " .. tostring(errUI))
+    pcall(notify, "Error: UI", "errui")
+end
+
+safe("start", startLoops)
+if S.Flash then safe("flash", refreshFlash) end
+print("[open2] loaded - UI parent: " .. parentKind .. " - menu key: " .. S.MenuKey)
 notify("open2 loaded - press " .. S.MenuKey .. " for menu", "loaded")
