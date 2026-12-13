@@ -83,7 +83,7 @@ local CONTAINER_WORDS = {
 
 local SKIP_MODELS = { Assets = true, Door = true }
 local BRIDGE_MIN, BRIDGE_MAX = 141, 150
-local VERSION = "V2a"
+local VERSION = "V2b"
 
 local S = {
     MonESP = true,
@@ -96,6 +96,10 @@ local S = {
     ItemESP = true,
     ItemHL = true,
     ItemScan = true,
+    ContESP = true,
+    ContHL = true,
+    AutoRange = 30,
+    Time = false,
     Anchor = true,
     Floor2Only = true,
     Gamma = true,
@@ -457,7 +461,7 @@ local function makeBillboard(adornee, text, size)
 end
 
 local function labelSize(kind)
-    if kind == "item" or kind == "hide" then return S.TextSize - 3 end
+    if kind == "item" or kind == "hide" or kind == "container" then return S.TextSize - 3 end
     return S.TextSize
 end
 
@@ -552,6 +556,8 @@ local function wants(e)
         return S.MonHL, S.MonESP
     elseif e.kind == "item" then
         return S.ItemHL, S.ItemESP
+    elseif e.kind == "container" then
+        return S.ContHL, S.ContESP
     elseif e.kind == "hide" then
         return S.HideHL, S.HideESP
     end
@@ -624,8 +630,8 @@ local function inWindow(inst)
     return math.abs(n - curRoom) <= 1
 end
 
-local PRIO = { mon = 0, anchor = 1, item = 2, hide = 3 }
-local FILLS = { mon = 0.3, anchor = 0.35, item = 0.5, hide = 0.6 }
+local PRIO = { mon = 0, anchor = 1, item = 2, container = 3, hide = 4 }
+local FILLS = { mon = 0.3, anchor = 0.35, item = 0.5, container = 0.55, hide = 0.6 }
 
 local function addEntry(m, kind, display)
     if tracked[m] or hasEntityAncestor(m) then return end
@@ -1165,6 +1171,34 @@ local function tryPromptHide(p)
     addEntry(m, "hide", humanize(m.Name))
 end
 
+local function containerTarget(p)
+    local cr = workspace:FindFirstChild("CurrentRooms")
+    local m = p:FindFirstAncestorOfClass("Model")
+    local depth = 0
+    while m and m ~= cr and depth < 4 do
+        if m.Parent == cr then return nil end
+        local l = string.lower(m.Name)
+        for _, w in ipairs(OPEN_BLOCK_WORDS) do
+            if l:find(w, 1, true) then return nil end
+        end
+        if containerName(l) and countParts(m, 150) <= 150 then return m end
+        local par = m.Parent
+        m = par and par:FindFirstAncestorOfClass("Model")
+        depth = depth + 1
+    end
+    return nil
+end
+
+local function tryPromptContainer(p)
+    if not p.Enabled or not inCurrentRooms(p) then return end
+    local m = containerTarget(p)
+    if not m or tracked[m] then return end
+    if classify(m.Name) or ANCHORS[m.Name] or HIDE_NAMES[m.Name] then return end
+    addEntry(m, "container", humanize(m.Name))
+    local e = tracked[m]
+    if e then e.prompt = p end
+end
+
 local function evalPrompt(p)
     local a = string.lower(p.ActionText)
     if a == "" then return end
@@ -1172,6 +1206,8 @@ local function evalPrompt(p)
         if S.HideESP or S.HideHL then tryPromptHide(p) end
     elseif S.ItemScan and isItemPrompt(p, a) then
         tryPromptItem(p)
+    elseif OPEN[a] and (S.ContESP or S.ContHL) then
+        tryPromptContainer(p)
     end
 end
 
@@ -1180,7 +1216,7 @@ local function promptScan()
         if not p.Parent then
             promptReg[p] = nil
         else
-            local key = string.lower(p.ActionText) .. "|" .. p.ObjectText
+            local key = string.lower(p.ActionText) .. "|" .. p.ObjectText .. "|" .. tostring(p.Enabled)
             if key ~= last then
                 promptReg[p] = key
                 evalPrompt(p)
@@ -1209,12 +1245,27 @@ local function autoAllowed(p, a)
 end
 
 local function triggerPrompt(p)
+    local oh, od, ol = p.HoldDuration, p.MaxActivationDistance, p.RequiresLineOfSight
+    pcall(function()
+        p.HoldDuration = 0
+        p.RequiresLineOfSight = false
+        p.MaxActivationDistance = math.max(od, S.AutoRange + 5)
+    end)
+    local fired = false
     if type(fireproximityprompt) == "function" then
-        if pcall(fireproximityprompt, p) then return end
+        fired = pcall(fireproximityprompt, p)
     end
-    pcall(function() p:InputHoldBegin() end)
-    task.wait(p.HoldDuration + 0.05)
-    pcall(function() p:InputHoldEnd() end)
+    if not fired then
+        pcall(function() p:InputHoldBegin() end)
+        task.wait(0.05)
+        pcall(function() p:InputHoldEnd() end)
+    end
+    task.wait(0.15)
+    pcall(function()
+        p.HoldDuration = oh
+        p.RequiresLineOfSight = ol
+        p.MaxActivationDistance = od
+    end)
 end
 
 local function autoStep()
@@ -1227,9 +1278,9 @@ local function autoStep()
             promptReg[p] = nil
         elseif p.Enabled then
             local t = autoTried[p]
-            if not t or (t.n < 3 and now - t.t > 2) then
+            if not t or (t.n < 8 and now - t.t > 0.8) then
                 local pos = promptPos(p)
-                if pos and (pos - root.Position).Magnitude <= p.MaxActivationDistance then
+                if pos and (pos - root.Position).Magnitude <= S.AutoRange then
                     local a = string.lower(p.ActionText)
                     if autoAllowed(p, a) then
                         autoTried[p] = { t = now, n = (t and t.n or 0) + 1 }
@@ -1418,70 +1469,127 @@ local bridgeFolder = Instance.new("Folder")
 bridgeFolder.Name = "open2_bridge"
 bridgeFolder.Parent = workspace
 local bridgeParts = {}
+local bridgeBusy = {}
 
 local function removeBridge(room)
-    local p = bridgeParts[room]
-    if p then
-        p:Destroy()
+    local list = bridgeParts[room]
+    if list then
+        for _, p in ipairs(list) do p:Destroy() end
         bridgeParts[room] = nil
     end
 end
 
-local function hasBridgeName(inst, room)
-    local cur = inst
-    while cur and cur ~= room do
-        if string.find(string.lower(cur.Name), "bridge", 1, true) then return true end
-        cur = cur.Parent
+local function bridgePath(room)
+    local ent = room:FindFirstChild("RoomEntrance", true)
+    local ext = room:FindFirstChild("RoomExit", true)
+    if ent and ext and ent:IsA("BasePart") and ext:IsA("BasePart") then
+        return ent.Position, ext.Position
     end
-    return false
+    local ok, cf, size = pcall(function()
+        local c, s = room:GetBoundingBox()
+        return c, s
+    end)
+    if not ok then return nil end
+    local alongX = size.X >= size.Z
+    local half = (alongX and size.X or size.Z) / 2
+    local axis = alongX and cf.RightVector or cf.LookVector
+    return cf.Position - axis * half, cf.Position + axis * half
+end
+
+local function fillRoom(room)
+    local a, b = bridgePath(room)
+    if not a then return 0 end
+    local flat = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+    local len = flat.Magnitude
+    if len < 12 then return 0 end
+    local dir = flat.Unit
+    local side = Vector3.new(-dir.Z, 0, dir.X)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { LP.Character, bridgeFolder, hlHolder }
+    params.RespectCanCollide = true
+    local startHit = workspace:Raycast(Vector3.new(a.X, a.Y + 6, a.Z), Vector3.new(0, -60, 0), params)
+    local refY = startHit and startHit.Position.Y or (a.Y - 3)
+
+    local function solidAt(d)
+        for _, off in ipairs({ 0, 3, -3 }) do
+            local o = a + dir * d + side * off
+            local r = workspace:Raycast(Vector3.new(o.X, refY + 6, o.Z), Vector3.new(0, -40, 0), params)
+            if r and r.Position.Y > refY - 5 then return true end
+        end
+        return false
+    end
+
+    local spans, spanStart = {}, nil
+    local step = 2
+    local d = 6
+    while d <= len - 6 do
+        if solidAt(d) then
+            if spanStart then
+                spans[#spans + 1] = { spanStart, d - step }
+                spanStart = nil
+            end
+        elseif not spanStart then
+            spanStart = d
+        end
+        d = d + step
+    end
+    if spanStart then spans[#spans + 1] = { spanStart, d - step } end
+
+    local list = {}
+    for _, sp in ipairs(spans) do
+        local s0, s1 = sp[1], sp[2]
+        if s1 - s0 >= 3 then
+            local c = a + dir * ((s0 + s1) / 2)
+            local pos = Vector3.new(c.X, refY - 0.5, c.Z)
+            local part = Instance.new("Part")
+            part.Name = "open2_bridge"
+            part.Anchored = true
+            part.CanCollide = true
+            part.CanQuery = false
+            part.CanTouch = false
+            part.CastShadow = false
+            part.Transparency = 1
+            part.Size = Vector3.new(18, 1, (s1 - s0) + 4)
+            part.CFrame = CFrame.lookAt(pos, pos + dir)
+            part.Parent = bridgeFolder
+            list[#list + 1] = part
+        end
+    end
+
+    local old = bridgeParts[room]
+    if old then
+        for _, p in ipairs(old) do p:Destroy() end
+    end
+    bridgeParts[room] = (#list > 0) and list or nil
+    return #list
 end
 
 local function buildBridge(room)
-    if not S.Bridge or bridgeParts[room] then return end
+    if not S.Bridge or bridgeBusy[room] then return end
     local n = tonumber(room.Name)
     if not n or n < BRIDGE_MIN or n > BRIDGE_MAX then return end
+    bridgeBusy[room] = true
     task.spawn(function()
-        task.wait(1.5)
-        if not S.Bridge or not room.Parent or bridgeParts[room] then return end
-        local base = room:GetPivot()
-        local minX, minZ, maxX, maxZ, maxY = math.huge, math.huge, -math.huge, -math.huge, -math.huge
-        local found = 0
-        for _, p in ipairs(room:GetDescendants()) do
-            if p:IsA("BasePart") and hasBridgeName(p, room) then
-                found = found + 1
-                local rel = base:ToObjectSpace(p.CFrame)
-                local h = p.Size / 2
-                for sx = -1, 1, 2 do
-                    for sy = -1, 1, 2 do
-                        for sz = -1, 1, 2 do
-                            local c = rel * Vector3.new(sx * h.X, sy * h.Y, sz * h.Z)
-                            if c.X < minX then minX = c.X end
-                            if c.X > maxX then maxX = c.X end
-                            if c.Z < minZ then minZ = c.Z end
-                            if c.Z > maxZ then maxZ = c.Z end
-                            if c.Y > maxY then maxY = c.Y end
-                        end
-                    end
-                end
+        local last = 0
+        for _, delay in ipairs({ 1.5, 3.5, 7 }) do
+            task.wait(delay)
+            if not S.Bridge or not room.Parent then break end
+            local ok, count = pcall(fillRoom, room)
+            if not ok then
+                warn("[open2] bridge: " .. tostring(count))
+                notify("Bridge error in room " .. n, "bridgeerr" .. n)
+                count = 0
+            end
+            if count > 0 and count ~= last then
+                last = count
+                notify("Bridge filled - room " .. n .. " (" .. count .. ")", "bridge" .. n)
             end
         end
-        if found == 0 then
-            notify("Bridge: no bridge parts in room " .. n, "bridge" .. n)
-            return
+        if last == 0 and S.Bridge and room.Parent then
+            notify("Bridge: no gaps found in room " .. n, "bridge" .. n)
         end
-        local part = Instance.new("Part")
-        part.Name = "open2_bridge"
-        part.Anchored = true
-        part.CanCollide = true
-        part.CanQuery = false
-        part.CanTouch = false
-        part.CastShadow = false
-        part.Transparency = 1
-        part.Size = Vector3.new(maxX - minX, 1, maxZ - minZ)
-        part.CFrame = base * CFrame.new((minX + maxX) / 2, maxY - 0.5, (minZ + maxZ) / 2)
-        part.Parent = bridgeFolder
-        bridgeParts[room] = part
-        notify("Bridge filled - room " .. n, "bridge" .. n)
+        bridgeBusy[room] = nil
     end)
 end
 
@@ -1493,6 +1601,87 @@ local function setBridge(on)
     else
         for room in pairs(bridgeParts) do removeBridge(room) end
     end
+end
+
+local setTimer, resetTimer
+do
+    local timerFont
+    pcall(function()
+        timerFont = Font.new("rbxasset://fonts/families/Nunito.json", Enum.FontWeight.Bold)
+    end)
+    local frame = Instance.new("TextButton")
+    frame.Name = "Timer"
+    frame.AnchorPoint = Vector2.new(0.5, 0)
+    frame.Position = UDim2.new(0.5, 0, 0, 14)
+    frame.Size = UDim2.fromOffset(140, 36)
+    frame.BackgroundColor3 = BLACK
+    frame.BackgroundTransparency = 0.05
+    frame.AutoButtonColor = false
+    frame.Text = ""
+    frame.Visible = false
+    frame.Parent = gui
+    local fc1 = Instance.new("UICorner")
+    fc1.CornerRadius = UDim.new(0, 10)
+    fc1.Parent = frame
+    local fs = Instance.new("UIStroke")
+    fs.Color = Color3.fromRGB(45, 45, 45)
+    fs.Thickness = 1
+    fs.Parent = frame
+    local lb = Instance.new("TextLabel")
+    lb.BackgroundTransparency = 1
+    lb.Size = UDim2.fromScale(1, 1)
+    lb.Font = Enum.Font.Nunito
+    if timerFont then lb.FontFace = timerFont end
+    lb.TextSize = 20
+    lb.TextColor3 = WHITE
+    lb.Text = "0:00:00"
+    lb.Parent = frame
+
+        local startT = os.clock()
+    local lastSec = -1
+
+    setTimer = function(on)
+        frame.Visible = on and true or false
+        if on then
+            startT = os.clock()
+            lastSec = -1
+        end
+    end
+
+    resetTimer = function()
+        startT = os.clock()
+        lastSec = -1
+        lb.Text = "0:00:00"
+    end
+
+    connect(RunService.Heartbeat, function()
+        if not frame.Visible then return end
+        local e = math.floor(os.clock() - startT)
+        if e ~= lastSec then
+            lastSec = e
+            lb.Text = string.format("%d:%02d:%02d", math.floor(e / 3600), math.floor(e % 3600 / 60), e % 60)
+        end
+    end)
+
+    local dragging, dStart, dOrigin = false, nil, nil
+    frame.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dStart = i.Position
+            dOrigin = frame.Position
+        end
+    end)
+    connect(UserInputService.InputChanged, function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+            local d = i.Position - dStart
+            frame.Position = UDim2.new(dOrigin.X.Scale, dOrigin.X.Offset + d.X, dOrigin.Y.Scale, dOrigin.Y.Offset + d.Y)
+        end
+    end)
+    connect(UserInputService.InputEnded, function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
 end
 
 local function handle(inst)
@@ -1657,10 +1846,14 @@ local function startLoops()
             end
         end
 
-                    if a2 >= 0.5 then
+        if a2 >= 0.5 then
             a2 = 0
             for m, e in pairs(tracked) do
-                if e.kind == "mon" then updateHead(m, e) end
+                if e.kind == "mon" then
+                    updateHead(m, e)
+                elseif e.kind == "container" and e.prompt and (not e.prompt.Parent or not e.prompt.Enabled) then
+                    removeEntry(m)
+                end
             end
             reconcile()
             if S.NearRooms then updateRoomWindow() end
@@ -1689,7 +1882,7 @@ local function startLoops()
             end
         end
 
-        if a5 >= 0.25 then
+        if a5 >= 0.1 then
             a5 = 0
             if S.AutoCollect then autoStep() end
         end
@@ -1847,7 +2040,7 @@ local function buildUI()
     dragBtn.AutoButtonColor = false
     dragBtn.Parent = win
 
-    local pill = Instance.new("Frame")
+        local pill = Instance.new("Frame")
     pill.AnchorPoint = Vector2.new(0.5, 0)
     pill.Position = UDim2.new(0.5, 0, 0, 11)
     pill.Size = UDim2.fromOffset(76, 5)
@@ -2069,7 +2262,7 @@ local function buildUI()
         end)
     end
 
-        local function addSlider(page, title, key, min, max, cb)
+    local function addSlider(page, title, key, min, max, cb)
         local r = newRow(page, 58)
         local t = textLabel(r, title, 15, WHITE)
         t.Position = UDim2.fromOffset(16, 8)
@@ -2250,7 +2443,7 @@ local function buildUI()
         return Enum.KeyCode.T
     end
 
-    local minimized = false
+        local minimized = false
 
     local function applyWinSize()
         local w, h = fitSize()
@@ -2270,6 +2463,7 @@ local function buildUI()
         setNoclip(S.Noclip)
         setFreecam(S.Freecam)
         setFov(S.FovOn)
+        setTimer(S.Time)
         applyNearRooms(S.NearRooms)
         task.spawn(sweepPrompts, not S.Instant)
         reconcile()
@@ -2311,6 +2505,9 @@ local function buildUI()
         addToggle(pFloor, "Item ESP", "Name labels on items", "ItemESP")
         addToggle(pFloor, "Item Highlight", "White overlay on items, not on containers or coins", "ItemHL")
         addToggle(pFloor, "Auto-detect Items", "Finds items from their pickup prompt", "ItemScan", rescanIf)
+        addSection(pFloor, "Containers")
+        addToggle(pFloor, "Container ESP", "Toolboxes, drawers and cabinets", "ContESP", rescanIf)
+        addToggle(pFloor, "Container Highlight", "White overlay until they are opened", "ContHL", rescanIf)
         addSection(pFloor, "The Mines")
         addToggle(pFloor, "Anchor Highlight", "White overlay on Anchor machines", "Anchor")
         addToggle(pFloor, "Bridge Fill", "Invisible floor over bridge gaps in rooms 141 to 150", "Bridge", setBridge)
@@ -2338,6 +2535,10 @@ local function buildUI()
                 notify("No fireproximityprompt, using fallback", "fpp")
             end
         end)
+        addSlider(pPlayer, "Auto Item Range", "AutoRange", 8, 120)
+        addSection(pPlayer, "Speedrun")
+        addToggle(pPlayer, "Time", "Shows a running timer from 0:00:00", "Time", setTimer)
+        addAction(pPlayer, "Reset Time", "Back to 0:00:00", "Reset", function() resetTimer() end)
     end)
 
     safe("tab Entities", function()
@@ -2475,7 +2676,7 @@ local function buildUI()
         end
     end)
 
-        connect(UserInputService.InputChanged, function(i)
+    connect(UserInputService.InputChanged, function(i)
         local moving = i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch
         if not moving then return end
         if dragging then
@@ -2604,6 +2805,7 @@ if not okUI then
 end
 
 safe("start", startLoops)
+if S.Time then setTimer(true) end
 if S.Flash then safe("flash", refreshFlash) end
 print("[open2] " .. VERSION .. " loaded - UI parent: " .. parentKind .. " - menu key: " .. S.MenuKey)
 notify("open2 " .. VERSION .. " loaded - press " .. S.MenuKey .. " for menu", "loaded")
