@@ -9,11 +9,18 @@ local TweenService      = game:GetService("TweenService")
 local Lighting          = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService       = game:GetService("HttpService")
+local VirtualUser       = game:GetService("VirtualUser")
+local StatsService      = game:GetService("Stats")
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 local LP = Players.LocalPlayer
 
-local EXACT = {
+local VERSION = "V3"
+local BRIDGE_MIN, BRIDGE_MAX = 141, 150
+
+local D = {}
+
+D.EXACT = {
     rushmoving = "Rush", ambushmoving = "Ambush", seekmoving = "Seek",
     seekmovingnewclone = "Seek", rustmoving = "Rust", eyes = "Eyes",
     figurerig = "Figure", figureragdoll = "Figure", giggleceiling = "Giggle",
@@ -21,21 +28,21 @@ local EXACT = {
     grumblerig = "Grumble", a60 = "A-60", a120 = "A-120",
 }
 
-local BASE = {
+D.BASE = {
     rush = "Rush", ambush = "Ambush", seek = "Seek", rust = "Rust",
     figure = "Figure", grumble = "Grumble", giggle = "Giggle",
     giggles = "Giggle", gloombat = "Gloombat", eyes = "Eyes",
     dread = "Dread", halt = "Halt", dupe = "Dupe", snare = "Snare",
-    jeff = "Jeff", a60 = "A-60", a120 = "A-120",
+    jeff = "Jeff", queen = "Queen Grumble", a60 = "A-60", a120 = "A-120",
 }
 
-local EXCLUDE = {
+D.EXCLUDE = {
     seekdem = true, seekdam = true, damseek = true,
     figurepipe = true, pipefigure = true, figuepipe = true,
     screech = true, timothy = true, spider = true, hide = true, louie = true,
 }
 
-local DECOR = {
+D.DECOR = {
     "pipe","vent","duct","door","prop","decor","statue","painting","poster",
     "sign","machine","generator","wire","cable","button","lever","switch",
     "panel","monitor","screen","window","frame","column","pillar","ladder",
@@ -43,64 +50,119 @@ local DECOR = {
     "lamp","plant","tree","rock",
 }
 
-local ITEMS = {
+D.ITEMS = {
     lockpicks = "Lockpicks", lockpick = "Lockpicks", flashlight = "Flashlight",
     lighter = "Lighter", vitamins = "Vitamins", bandage = "Bandage",
-    bandagepack = "Bandage Pack", battery = "Battery", batterypack = "Battery Pack",
-    candle = "Candle", crucifix = "Crucifix", skeletonkey = "Skeleton Key",
-    smoothie = "Smoothie", shakelight = "Shakelight", straplight = "Straplight",
-    bulklight = "Bulklight", spotlight = "Spotlight", glowstick = "Glowstick",
-    shears = "Shears", alarmclock = "Alarm Clock", compass = "Compass",
-    lantern = "Lantern", flashbang = "Flashbang", livehintbook = "Hint Book",
-    holyhandgrenade = "Holy Grenade", fuse = "Fuse", fuseobtain = "Fuse",
-    generatorfuse = "Fuse", electricalroomkey = "Electrical Room Key",
-    keyobtain = "Key", donut = "Donut",
+    bandagepack = "Bandage Pack", bandagepacks = "Bandage Pack",
+    battery = "Battery", batterypack = "Battery Pack", batterypacks = "Battery Pack",
+    candle = "Candle", moonlightcandle = "Moonlight Candle",
+    starlightjug = "Starlight Jug", crucifix = "Crucifix",
+    skeletonkey = "Skeleton Key", smoothie = "Smoothie", shakelight = "Shakelight",
+    straplight = "Straplight", bulklight = "Bulklight", spotlight = "Spotlight",
+    glowstick = "Glowstick", shears = "Shears", alarmclock = "Alarm Clock",
+    compass = "Compass", lantern = "Lantern", flashbang = "Flashbang",
+    livehintbook = "Hint Book", holyhandgrenade = "Holy Grenade",
+    fuse = "Fuse", fuseobtain = "Fuse", generatorfuse = "Fuse",
+    electricalroomkey = "Electrical Room Key", keyobtain = "Key", donut = "Donut",
 }
 
-local ITEM_BLACKLIST = {
+D.ITEM_BLACKLIST = {
     gold = true, goldpile = true, coin = true, coins = true, evildollar = true,
 }
 
-local ANCHORS = { MinesAnchor = "Anchor", Anchor = "Anchor" }
+D.ANCHORS = { MinesAnchor = "Anchor", Anchor = "Anchor" }
 
-local HIDE_NAMES = {
+D.HIDE_NAMES = {
     Wardrobe = true, Locker = true, Closet = true, Bed = true, DoubleBed = true,
     Toolshed = true, Dumpster = true, Rooms_Locker = true,
     Rooms_Locker_Fridge = true, Backdoor_Wardrobe = true,
 }
 
-local PICK = {
+D.PICK = {
     ["collect"] = true, ["pick up"] = true, ["take"] = true,
     ["grab"] = true, ["loot"] = true,
 }
 
-local OPEN = { ["open"] = true, ["search"] = true }
+D.OPEN = { ["open"] = true, ["search"] = true }
 
-local CONTAINER_WORDS = {
+D.OBJ_ACTIONS = {
+    ["activate"] = true, ["pull"] = true, ["push"] = true, ["insert"] = true,
+    ["place"] = true, ["use"] = true, ["turn"] = true, ["press"] = true,
+    ["start"] = true, ["interact"] = true,
+}
+
+D.ITEM_BLOCK = {
+    hide = true, activate = true, pull = true, push = true, insert = true,
+    place = true, enter = true, leave = true, exit = true, use = true,
+    unlock = true, talk = true, buy = true, trade = true, sit = true,
+    ride = true, turn = true, press = true, start = true, interact = true,
+    open = true, search = true,
+}
+
+D.OBJ_WORDS = {
+    ["generator"] = "Generator", ["terminal"] = "Terminal",
+    ["fuse box"] = "Fuse Box", ["lever"] = "Lever", ["valve"] = "Valve",
+}
+
+D.CONTAINER_WORDS = {
     "toolbox", "drawer", "chest", "crate", "box", "cabinet", "dresser",
     "nightstand", "desk",
 }
 
-local SKIP_MODELS = { Assets = true, Door = true }
-local BRIDGE_MIN, BRIDGE_MAX = 141, 150
-local VERSION = "V2b"
+D.OPEN_BLOCK_WORDS = { "door", "elevator", "gate", "exit", "lift" }
+D.SKIP_MODELS = { Assets = true, Door = true }
+
+D.GENERIC = {
+    handle = true, hitbox = true, part = true, meshpart = true, model = true,
+    item = true, pickup = true, moduleprompt = true, prompt = true, main = true,
+    base = true, union = true,
+}
+
+D.PALETTE = {
+    White = Color3.fromRGB(255, 255, 255), Red = Color3.fromRGB(255, 90, 90),
+    Green = Color3.fromRGB(110, 255, 140), Blue = Color3.fromRGB(100, 160, 255),
+    Yellow = Color3.fromRGB(255, 232, 120), Cyan = Color3.fromRGB(100, 235, 255),
+    Magenta = Color3.fromRGB(255, 120, 230), Orange = Color3.fromRGB(255, 165, 80),
+}
+D.PALETTE_ORDER = { "White", "Red", "Green", "Blue", "Yellow", "Cyan", "Magenta", "Orange" }
+
+local function sortedValues(...)
+    local seen, out = {}, {}
+    for _, t in ipairs({ ... }) do
+        for _, v in pairs(t) do
+            if not seen[v] then
+                seen[v] = true
+                out[#out + 1] = v
+            end
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+D.MON_LABELS = sortedValues(D.EXACT, D.BASE)
+D.ITEM_LABELS = sortedValues(D.ITEMS)
+D.CONT_LABELS = { "Cabinet", "Chest", "Crate", "Desk", "Drawer", "Dresser", "Nightstand", "Toolbox" }
+D.HIDE_LABELS = { "Bed", "Closet", "Dumpster", "Locker", "Toolshed", "Wardrobe" }
 
 local S = {
+    Style = "Chams",
     MonESP = true,
     MonHL = true,
     Tracers = false,
     Dist = true,
     DoorESP = true,
-    HideESP = true,
-    HideHL = true,
     ItemESP = true,
     ItemHL = true,
     ItemScan = true,
     ContESP = true,
     ContHL = true,
-    AutoRange = 30,
-    Time = false,
+    HideESP = true,
+    HideHL = true,
+    ObjESP = true,
+    ObjHL = true,
     Anchor = true,
+    NearRooms = true,
     Floor2Only = true,
     Gamma = true,
     Notify = true,
@@ -117,37 +179,62 @@ local S = {
     FlQuality = true,
     FlDecals = false,
     Instant = false,
+    ReachOn = false,
+    ReachMult = 2,
     AutoCollect = false,
+    AutoItems = true,
+    AutoConts = true,
+    AutoGold = true,
+    AutoLook = false,
+    AutoRange = 30,
     SpeedOn = false,
     SpeedValue = 16,
     Noclip = false,
     Freecam = false,
     FreecamSpeed = 60,
-    Bridge = false,
-    NearRooms = true,
     FovOn = false,
     FovValue = 90,
+    Bridge = false,
+    Time = false,
+    Stats = false,
+    AntiAFK = true,
     TextSize = 17,
-    WinW = 700,
-    WinH = 400,
+    ColMon = "White",
+    ColItem = "White",
+    ColCont = "White",
+    ColHide = "White",
+    ColObj = "White",
+    Blur = true,
+    Anim = true,
+    DeviceMode = "Auto",
+    WinW = 760,
+    WinH = 430,
     MenuKey = "T",
+    Cfg = {},
 }
 
-local DEFAULTS = {}
-for k, v in pairs(S) do DEFAULTS[k] = v end
-local TRANSIENT = { "Freecam", "Noclip", "SpeedOn", "AutoCollect", "FovOn" }
+local function deepCopy(t)
+    if type(t) ~= "table" then return t end
+    local r = {}
+    for k, v in pairs(t) do r[k] = deepCopy(v) end
+    return r
+end
 
-local MAX_HL = 30
+local DEFAULTS = deepCopy(S)
+local TRANSIENT = { "Freecam", "Noclip", "SpeedOn", "AutoCollect", "FovOn", "ReachOn" }
+
+local MAX_ENTRY_NAME = 40
 local DOOR_OFFSET = 1
 local HEAD_SCALE = 1.25
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
 local GREY = Color3.fromRGB(150, 150, 150)
 local C_BG = Color3.fromRGB(0, 0, 0)
-local C_SIDE = Color3.fromRGB(7, 7, 7)
-local C_ROW = Color3.fromRGB(15, 15, 15)
+local C_SIDE = Color3.fromRGB(6, 6, 6)
+local C_ROW = Color3.fromRGB(14, 14, 14)
+local C_HOVER = Color3.fromRGB(22, 22, 22)
 local C_LINE = Color3.fromRGB(32, 32, 32)
-local C_SEL = Color3.fromRGB(27, 27, 27)
+local C_SEL = Color3.fromRGB(26, 26, 26)
 local C_OFF = Color3.fromRGB(46, 46, 46)
 
 local CONFIG_FILE = "open2_config.json"
@@ -164,8 +251,14 @@ local function loadConfig()
         for k, v in pairs(data) do
             if S[k] ~= nil and type(S[k]) == type(v) then S[k] = v end
         end
+        if type(S.Cfg) ~= "table" then S.Cfg = {} end
         local kok, kc = pcall(function() return Enum.KeyCode[S.MenuKey] end)
         if not (kok and kc) then S.MenuKey = "T" end
+        for _, k in ipairs({ "ColMon", "ColItem", "ColCont", "ColHide", "ColObj" }) do
+            if not D.PALETTE[S[k]] then S[k] = "White" end
+        end
+        if S.Style ~= "Chams" and S.Style ~= "Highlight" and S.Style ~= "Outline" then S.Style = "Chams" end
+        if S.DeviceMode ~= "Auto" and S.DeviceMode ~= "PC" and S.DeviceMode ~= "Mobile" then S.DeviceMode = "Auto" end
         for _, k in ipairs(TRANSIENT) do S[k] = DEFAULTS[k] end
         return true
     end
@@ -191,6 +284,28 @@ local function scheduleSave()
 end
 
 pcall(loadConfig)
+
+local MOBILE = false
+local deviceName = "PC"
+local HEAVY = { Tracers = true, Freecam = true, Blur = true, Stats = true }
+
+local function detectDevice()
+    local touch = UserInputService.TouchEnabled
+    local kb = UserInputService.KeyboardEnabled
+    if S.DeviceMode == "Mobile" then
+        MOBILE = true
+    elseif S.DeviceMode == "PC" then
+        MOBILE = false
+    else
+        MOBILE = touch and not kb
+    end
+    deviceName = MOBILE and "Mobile" or "PC"
+end
+detectDevice()
+
+local function allowed(key)
+    return not (MOBILE and HEAVY[key])
+end
 
 local conns = {}
 local function connect(sig, fn)
@@ -261,8 +376,8 @@ local function getAnchor(m)
 end
 
 local function hasDecor(rest)
-    for i = 1, #DECOR do
-        if string.find(rest, DECOR[i], 1, true) then return true end
+    for i = 1, #D.DECOR do
+        if string.find(rest, D.DECOR[i], 1, true) then return true end
     end
     return false
 end
@@ -273,12 +388,12 @@ local function classify(name)
     if c ~= nil then return c or nil end
     local res = false
     local lower = string.lower(name)
-    if not EXCLUDE[lower] then
-        res = EXACT[lower] or false
+    if not D.EXCLUDE[lower] then
+        res = D.EXACT[lower] or false
         if not res then
             local word = name:match("^%u[%l%d]*")
             if word then
-                local d = BASE[string.lower(word)]
+                local d = D.BASE[string.lower(word)]
                 if d and not hasDecor(lower:sub(#word + 1)) then res = d end
             end
         end
@@ -296,16 +411,21 @@ local function isCoin(name)
     return l:find("gold", 1, true) ~= nil or l:find("coin", 1, true) ~= nil
 end
 
+local normCache = {}
 local function norm(name)
-    return (string.lower(name):gsub("[^%a]", ""))
+    local c = normCache[name]
+    if c then return c end
+    c = (string.lower(name):gsub("[^%a]", ""))
+    normCache[name] = c
+    return c
 end
 
 local function blacklisted(name)
-    return ITEM_BLACKLIST[norm(name)] == true or isCoin(name)
+    return D.ITEM_BLACKLIST[norm(name)] == true or isCoin(name)
 end
 
 local function chunkSize()
-    return S.Flash and 250 or 500
+    return (S.Flash or MOBILE) and 250 or 500
 end
 
 local gui = Instance.new("ScreenGui")
@@ -433,176 +553,11 @@ local tracked = {}
 local heads = {}
 local doors = {}
 local reconcile
+local labelHook
 
 local tracerFolder = Instance.new("Folder")
 tracerFolder.Name = "Tracers"
 tracerFolder.Parent = gui
-
-local function makeBillboard(adornee, text, size)
-    local bb = Instance.new("BillboardGui")
-    bb.Adornee = adornee
-    bb.AlwaysOnTop = true
-    bb.Size = UDim2.fromOffset(230, 34)
-    bb.StudsOffset = Vector3.new(0, 3, 0)
-    bb.MaxDistance = math.huge
-    bb.ResetOnSpawn = false
-    bb.Enabled = false
-    bb.Parent = holder
-    local lb = Instance.new("TextLabel")
-    lb.BackgroundTransparency = 1
-    lb.Size = UDim2.fromScale(1, 1)
-    lb.Font = Enum.Font.Nunito
-    lb.TextSize = size
-    lb.TextColor3 = WHITE
-    lb.TextStrokeTransparency = 0.35
-    lb.Text = text
-    lb.Parent = bb
-    return bb, lb
-end
-
-local function labelSize(kind)
-    if kind == "item" or kind == "hide" or kind == "container" then return S.TextSize - 3 end
-    return S.TextSize
-end
-
-local function applyTextSize()
-    for _, e in pairs(tracked) do
-        if e.label then e.label.TextSize = labelSize(e.kind) end
-    end
-    for _, d in pairs(doors) do
-        d.label.TextSize = S.TextSize - 2
-    end
-end
-
-local function destroyHead(e)
-    if e.head then
-        heads[e] = nil
-        e.head:Destroy()
-        e.head = nil
-    end
-end
-
-local function removeEntry(m)
-    local e = tracked[m]
-    if not e then return end
-    tracked[m] = nil
-    if e.conn then e.conn:Disconnect() end
-    destroyHead(e)
-    if e.hl then e.hl:Destroy() end
-    if e.bb then e.bb:Destroy() end
-    if e.sb then e.sb:Destroy() end
-    if e.tracer then e.tracer:Destroy() end
-    reconcile()
-end
-
-local function hasEntityAncestor(m)
-    local p = m.Parent
-    while p and p ~= workspace do
-        if p:IsA("Model") and tracked[p] then return true end
-        p = p.Parent
-    end
-    return false
-end
-
-local function allInvisible(m)
-    for _, p in ipairs(m:GetDescendants()) do
-        if p:IsA("BasePart") and p.Transparency < 0.95 then return false end
-    end
-    return true
-end
-
-local function updateHead(m, e)
-    if e.kind ~= "mon" or not e.part or not e.hl then return end
-    if allInvisible(m) then
-        local ok, cf = pcall(function() return (m:GetBoundingBox()) end)
-        if ok and cf then
-            e.offset = e.part.CFrame:ToObjectSpace(cf)
-        else
-            e.offset = e.offset or CFrame.new()
-        end
-        if not e.head then
-            local h = Instance.new("Part")
-            h.Name = "open2_head"
-            h.Anchored = true
-            h.CanCollide = false
-            h.CanQuery = false
-            h.CanTouch = false
-            h.CastShadow = false
-            h.Material = Enum.Material.SmoothPlastic
-            h.Color = WHITE
-            h.Size = Vector3.new(2, 1, 1)
-            local mesh = Instance.new("SpecialMesh")
-            mesh.MeshType = Enum.MeshType.Head
-            mesh.Scale = Vector3.new(HEAD_SCALE, HEAD_SCALE, HEAD_SCALE)
-            mesh.Parent = h
-            h.CFrame = e.part.CFrame * e.offset
-            h.Parent = hlHolder
-            e.head = h
-            heads[e] = true
-        end
-        e.target = e.head
-        e.hl.Adornee = e.head
-        e.hl.FillTransparency = 0
-    else
-        if e.head then destroyHead(e) end
-        e.target = m
-        e.hl.Adornee = m
-        e.hl.FillTransparency = 0.3
-    end
-end
-
-local function wants(e)
-    if e.kind == "mon" then
-        return S.MonHL, S.MonESP
-    elseif e.kind == "item" then
-        return S.ItemHL, S.ItemESP
-    elseif e.kind == "container" then
-        return S.ContHL, S.ContESP
-    elseif e.kind == "hide" then
-        return S.HideHL, S.HideESP
-    end
-    return S.Anchor, S.Anchor
-end
-
-reconcile = function()
-    local list = {}
-    for _, e in pairs(tracked) do
-        e.hlOn = false
-        e.want = false
-        if e.hl then
-            local hlWant, espWant = wants(e)
-            e.bb.Enabled = espWant
-            e.want = hlWant
-            if hlWant then list[#list + 1] = e end
-        end
-    end
-    if #list > MAX_HL then
-        table.sort(list, function(a, b)
-            if a.prio ~= b.prio then return a.prio < b.prio end
-            return a.dist < b.dist
-        end)
-    end
-    for i = 1, math.min(#list, MAX_HL) do list[i].hlOn = true end
-    for _, e in pairs(tracked) do
-        if e.hl then
-            e.hl.Enabled = e.hlOn
-            if e.want and not e.hlOn then
-                if not e.sb then
-                    local sb = Instance.new("SelectionBox")
-                    sb.Color3 = WHITE
-                    sb.LineThickness = 0.04
-                    sb.SurfaceTransparency = 1
-                    sb.Parent = hlHolder
-                    e.sb = sb
-                end
-                e.sb.Adornee = e.target
-                e.sb.Visible = true
-            elseif e.sb then
-                e.sb.Visible = false
-            end
-        end
-    end
-end
 
 local curRoom = nil
 
@@ -630,41 +585,367 @@ local function inWindow(inst)
     return math.abs(n - curRoom) <= 1
 end
 
-local PRIO = { mon = 0, anchor = 1, item = 2, container = 3, hide = 4 }
-local FILLS = { mon = 0.3, anchor = 0.35, item = 0.5, container = 0.55, hide = 0.6 }
+local DEFCFG = { e = true, h = true, a = true, t = true }
+
+local function cfgGet(kind, label, field)
+    local c = S.Cfg[kind]
+    local t = c and c[label]
+    if t and t[field] ~= nil then return t[field] end
+    return DEFCFG[field]
+end
+
+local function cfgSet(kind, label, field, val)
+    local c = S.Cfg[kind]
+    if not c then
+        c = {}
+        S.Cfg[kind] = c
+    end
+    local t = c[label]
+    if not t then
+        t = {}
+        c[label] = t
+    end
+    t[field] = val
+end
+
+local COLKEY = {
+    mon = "ColMon", item = "ColItem", container = "ColCont", hide = "ColHide",
+    object = "ColObj", hazard = "ColObj", anchor = "ColObj",
+}
+
+local function colorOf(kind)
+    return D.PALETTE[S[COLKEY[kind]]] or WHITE
+end
+
+local function effStyle()
+    local st = S.Style
+    if MOBILE and st == "Chams" then return "Highlight" end
+    return st
+end
+
+local function visualCap()
+    if effStyle() == "Highlight" then return MOBILE and 12 or 30 end
+    return MOBILE and 30 or 120
+end
+
+local function makeBillboard(adornee, text, size)
+    local bb = Instance.new("BillboardGui")
+    bb.Adornee = adornee
+    bb.AlwaysOnTop = true
+    bb.Size = UDim2.fromOffset(230, 34)
+    bb.StudsOffset = Vector3.new(0, 3, 0)
+    bb.MaxDistance = math.huge
+    bb.ResetOnSpawn = false
+    bb.Enabled = false
+    bb.Parent = holder
+    local lb = Instance.new("TextLabel")
+    lb.BackgroundTransparency = 1
+    lb.Size = UDim2.fromScale(1, 1)
+    lb.Font = Enum.Font.Nunito
+    lb.TextSize = size
+    lb.TextColor3 = WHITE
+    lb.TextStrokeTransparency = 0.35
+    lb.Text = text
+    lb.Parent = bb
+    return bb, lb
+end
+
+local function labelSize(kind)
+    if kind == "mon" or kind == "anchor" then return S.TextSize end
+    return S.TextSize - 3
+end
+
+local function applyTextSize()
+    for _, e in pairs(tracked) do
+        if e.label then e.label.TextSize = labelSize(e.kind) end
+    end
+    for _, d in pairs(doors) do
+        d.label.TextSize = S.TextSize - 2
+    end
+end
+
+local PRIO = { mon = 0, anchor = 1, hazard = 1, object = 2, item = 2, container = 3, hide = 4 }
+local FILLS = { mon = 0.3, anchor = 0.35, hazard = 0.4, object = 0.45, item = 0.5, container = 0.55, hide = 0.6 }
+
+local function destroyVisuals(e)
+    if e.hl then
+        e.hl:Destroy()
+        e.hl = nil
+    end
+    if e.chams then
+        for _, a in ipairs(e.chams) do a:Destroy() end
+        e.chams = nil
+    end
+    if e.sb then
+        e.sb:Destroy()
+        e.sb = nil
+    end
+    e.style = nil
+end
+
+local function destroyHead(e)
+    if e.head then
+        heads[e] = nil
+        e.head:Destroy()
+        e.head = nil
+    end
+end
+
+local function removeEntry(m)
+    local e = tracked[m]
+    if not e then return end
+    tracked[m] = nil
+    if e.conn then e.conn:Disconnect() end
+    destroyVisuals(e)
+    destroyHead(e)
+    if e.bb then e.bb:Destroy() end
+    if e.tracer then e.tracer:Destroy() end
+    reconcile()
+end
+
+local function hasEntityAncestor(m)
+    local p = m.Parent
+    while p and p ~= workspace do
+        if p:IsA("Model") and tracked[p] then return true end
+        p = p.Parent
+    end
+    return false
+end
+
+local function allInvisible(m)
+    for _, p in ipairs(m:GetDescendants()) do
+        if p:IsA("BasePart") and p.Transparency < 0.95 then return false end
+    end
+    return true
+end
+
+local function chamParts(t)
+    local out = {}
+    if t:IsA("BasePart") then
+        out[1] = t
+        return out
+    end
+    for _, d in ipairs(t:GetDescendants()) do
+        if d:IsA("BasePart") and d.Transparency < 0.9 and d.Size.Magnitude > 0.3 then
+            out[#out + 1] = d
+        end
+    end
+    return out
+end
+
+local function styleAdornment(a, color, transparency)
+    a.AlwaysOnTop = true
+    a.ZIndex = 5
+    a.Transparency = transparency
+    a.Color3 = color
+    a.Visible = true
+    a.Parent = hlHolder
+end
+
+local function buildChams(e)
+    local list = {}
+    local color = colorOf(e.kind)
+    local fill = FILLS[e.kind]
+    local t = e.target
+    local parts = {}
+    if e.head and t == e.head then
+        local a = Instance.new("SphereHandleAdornment")
+        a.Adornee = e.head
+        a.Radius = 1.3 * HEAD_SCALE
+        styleAdornment(a, color, 0.2)
+        list[1] = a
+    else
+        parts = chamParts(t)
+        if #parts > 40 and e.part and t:IsA("Model") then
+            local ok, cf, size = pcall(function()
+                local c, s = t:GetBoundingBox()
+                return c, s
+            end)
+            if ok then
+                local a = Instance.new("BoxHandleAdornment")
+                a.Adornee = e.part
+                a.Size = size
+                a.CFrame = e.part.CFrame:ToObjectSpace(cf)
+                styleAdornment(a, color, fill)
+                list[1] = a
+            end
+        else
+            for _, p in ipairs(parts) do
+                local a = Instance.new("BoxHandleAdornment")
+                a.Adornee = p
+                a.Size = p.Size
+                styleAdornment(a, color, fill)
+                list[#list + 1] = a
+            end
+        end
+    end
+    e.chams = list
+    e.chamCount = #parts
+end
+
+local function buildHighlight(e)
+    local color = colorOf(e.kind)
+    local hl = Instance.new("Highlight")
+    hl.Name = "open2_hl"
+    hl.Adornee = e.target
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.FillColor = color
+    hl.OutlineColor = color
+    hl.FillTransparency = (e.head and e.target == e.head) and 0 or FILLS[e.kind]
+    hl.OutlineTransparency = 0
+    hl.Parent = hlHolder
+    e.hl = hl
+end
+
+local function buildOutline(e)
+    local sb = Instance.new("SelectionBox")
+    sb.Adornee = e.target
+    sb.Color3 = colorOf(e.kind)
+    sb.LineThickness = 0.04
+    sb.SurfaceTransparency = 1
+    sb.Parent = hlHolder
+    e.sb = sb
+end
+
+local function setShown(e, show, over)
+    local style = over and "Outline" or effStyle()
+    if e.style ~= style then
+        destroyVisuals(e)
+        e.style = style
+    end
+    if not show then
+        if e.hl then e.hl.Enabled = false end
+        if e.chams then
+            for _, a in ipairs(e.chams) do a.Visible = false end
+        end
+        if e.sb then e.sb.Visible = false end
+        return
+    end
+    if style == "Highlight" then
+        if not e.hl then buildHighlight(e) end
+        e.hl.Enabled = true
+    elseif style == "Chams" then
+        if not e.chams then buildChams(e) end
+        for _, a in ipairs(e.chams) do a.Visible = true end
+    else
+        if not e.sb then buildOutline(e) end
+        e.sb.Visible = true
+    end
+end
+
+local function wantFlags(e)
+    local k, n = e.kind, e.name
+    if k == "mon" then
+        return S.MonHL and cfgGet("mon", n, "h"), S.MonESP and cfgGet("mon", n, "e")
+    elseif k == "item" then
+        return S.ItemHL and cfgGet("item", n, "h"), S.ItemESP and cfgGet("item", n, "e")
+    elseif k == "container" then
+        return S.ContHL and cfgGet("container", n, "h"), S.ContESP and cfgGet("container", n, "e")
+    elseif k == "hide" then
+        return S.HideHL and cfgGet("hide", n, "h"), S.HideESP and cfgGet("hide", n, "e")
+    elseif k == "anchor" then
+        return S.Anchor, S.Anchor
+    end
+    return S.ObjHL and cfgGet("object", n, "h"), S.ObjESP and cfgGet("object", n, "e")
+end
+
+reconcile = function()
+    local list = {}
+    for _, e in pairs(tracked) do
+        e.want = false
+        e.over = false
+        if e.bb then
+            local hlWant, espWant = wantFlags(e)
+            e.bb.Enabled = espWant and true or false
+            e.label.TextColor3 = colorOf(e.kind)
+            e.want = hlWant and true or false
+            if e.want then list[#list + 1] = e end
+        end
+    end
+    local cap = visualCap()
+    if #list > cap then
+        table.sort(list, function(a, b)
+            if a.prio ~= b.prio then return a.prio < b.prio end
+            return a.dist < b.dist
+        end)
+        for i = cap + 1, #list do list[i].over = true end
+    end
+    for _, e in pairs(tracked) do
+        if e.bb then setShown(e, e.want, e.over) end
+    end
+end
+
+local function retarget(e, t)
+    e.target = t
+    destroyVisuals(e)
+end
+
+local function recolorAll()
+    for _, e in pairs(tracked) do
+        destroyVisuals(e)
+        if e.head then e.head.Color = colorOf(e.kind) end
+    end
+    reconcile()
+end
+
+local function updateHead(m, e)
+    if e.kind ~= "mon" or not e.part or not e.bb then return end
+    if allInvisible(m) then
+        local ok, cf = pcall(function() return (m:GetBoundingBox()) end)
+        if ok and cf then
+            e.offset = e.part.CFrame:ToObjectSpace(cf)
+        else
+            e.offset = e.offset or CFrame.new()
+        end
+        if not e.head then
+            local h = Instance.new("Part")
+            h.Name = "open2_head"
+            h.Anchored = true
+            h.CanCollide = false
+            h.CanQuery = false
+            h.CanTouch = false
+            h.CastShadow = false
+            h.Material = Enum.Material.SmoothPlastic
+            h.Color = colorOf("mon")
+            h.Size = Vector3.new(2, 1, 1)
+            local mesh = Instance.new("SpecialMesh")
+            mesh.MeshType = Enum.MeshType.Head
+            mesh.Scale = Vector3.new(HEAD_SCALE, HEAD_SCALE, HEAD_SCALE)
+            mesh.Parent = h
+            h.CFrame = e.part.CFrame * e.offset
+            h.Parent = hlHolder
+            e.head = h
+            heads[e] = true
+        end
+        if e.target ~= e.head then retarget(e, e.head) end
+    else
+        if e.head then destroyHead(e) end
+        if e.target ~= m then retarget(e, m) end
+        if e.style == "Chams" and e.chams and #chamParts(m) ~= e.chamCount then
+            destroyVisuals(e)
+        end
+    end
+end
 
 local function addEntry(m, kind, display)
     if tracked[m] or hasEntityAncestor(m) then return end
     if not inWindow(m) then return end
     if m:IsA("Model") and Players:GetPlayerFromCharacter(m) then return end
+    if #display > MAX_ENTRY_NAME then display = display:sub(1, MAX_ENTRY_NAME) end
     local e = { kind = kind, name = display, prio = PRIO[kind], dist = 0, target = m }
     tracked[m] = e
+    if labelHook then pcall(labelHook, kind, display) end
 
     local function build(anchor)
         if not tracked[m] then return end
         e.part = anchor
-
-        local hl = Instance.new("Highlight")
-        hl.Adornee = m
-        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        hl.FillColor = WHITE
-        hl.OutlineColor = WHITE
-        hl.FillTransparency = FILLS[kind]
-        hl.OutlineTransparency = 0
-        hl.Enabled = false
-        hl.Name = "open2_hl"
-        hl.Parent = hlHolder
-        e.hl = hl
-
         e.bb, e.label = makeBillboard(anchor, display, labelSize(kind))
-
         e.conn = m.AncestryChanged:Connect(function()
             if not m:IsDescendantOf(workspace) then removeEntry(m) end
         end)
-
         if kind == "mon" then updateHead(m, e) end
         reconcile()
-        if kind == "mon" then
+        if kind == "mon" and cfgGet("mon", display, "a") then
             local msg = display .. " spawned"
             if S.AlertInfo then msg = msg .. " - " .. describe(anchor) end
             notify(msg, display)
@@ -691,7 +972,7 @@ local function addEntry(m, kind, display)
             if not done then
                 done = true
                 c:Disconnect()
-                if tracked[m] and not e.hl then tracked[m] = nil end
+                if tracked[m] and not e.bb then tracked[m] = nil end
             end
         end)
     end
@@ -1063,232 +1344,285 @@ local function sweepPrompts(restore)
 end
 
 local promptReg = setmetatable({}, weak)
+local autoBusy = setmetatable({}, weak)
+local reachOrig = setmetatable({}, weak)
+local evalPrompt, promptScan, autoStep, setReach, reachPrompt, countParts
+local probeFps = nil
 
-local function promptPos(p)
-    local par = p.Parent
-    if not par then return nil end
-    if par:IsA("BasePart") then return par.Position end
-    if par:IsA("Attachment") then return par.WorldPosition end
-    if par:IsA("Model") then return par:GetPivot().Position end
-    return nil
-end
-
-local ITEM_BLOCK = {
-    hide = true, activate = true, pull = true, push = true, insert = true,
-    place = true, enter = true, leave = true, exit = true, use = true,
-    unlock = true, talk = true, buy = true, trade = true, sit = true, ride = true,
-}
-local OPEN_BLOCK_WORDS = { "door", "elevator", "gate", "exit", "lift" }
-local GENERIC = {
-    handle = true, hitbox = true, part = true, meshpart = true, model = true,
-    item = true, pickup = true, moduleprompt = true, prompt = true, main = true,
-    base = true, union = true,
-}
-
-local function isItemPrompt(p, a)
-    if PICK[a] then return true end
-    if p.Name == "ModulePrompt" and a ~= "" and not ITEM_BLOCK[a] and not OPEN[a] then
-        return true
+do
+    local function promptPos(p)
+        local par = p.Parent
+        if not par then return nil end
+        if par:IsA("BasePart") then return par.Position end
+        if par:IsA("Attachment") then return par.WorldPosition end
+        if par:IsA("Model") then return par:GetPivot().Position end
+        return nil
     end
-    return false
-end
 
-local function countParts(x, limit)
-    local n = 0
-    for _, d in ipairs(x:GetDescendants()) do
-        if d:IsA("BasePart") then
-            n = n + 1
-            if n > limit then return n end
-        end
-    end
-    return n
-end
-
-local function containerName(l)
-    for _, w in ipairs(CONTAINER_WORDS) do
-        if l:find(w, 1, true) then return true end
-    end
-    return false
-end
-
-local function itemTarget(p)
-    local par = p.Parent
-    if not par then return nil end
-    local part = par
-    if par:IsA("Attachment") then part = par.Parent end
-    if not part then return nil end
-    local m
-    if part:IsA("Model") then
-        m = part
-    else
-        m = part:FindFirstAncestorOfClass("Model")
-    end
-    local cr = workspace:FindFirstChild("CurrentRooms")
-    if m and m ~= cr and m.Parent ~= cr and not SKIP_MODELS[m.Name] then
-        local l = string.lower(m.Name)
-        if not containerName(l) and not l:find("door", 1, true) and countParts(m, 40) <= 40 then
-            return m
-        end
-    end
-    if part:IsA("BasePart") then return part end
-    return nil
-end
-
-local function itemLabel(p, target)
-    local ot = p.ObjectText
-    if ot and ot ~= "" then return ot end
-    for _, k in ipairs({ "PropType", "ItemName", "Pickup" }) do
-        local v = target:GetAttribute(k)
-        if type(v) == "string" and v ~= "" then return v end
-    end
-    local names = { target.Name }
-    if target.Parent then names[2] = target.Parent.Name end
-    for _, n in ipairs(names) do
-        local key = norm(n)
-        if ITEMS[key] then return ITEMS[key] end
-        if key ~= "" and not GENERIC[key] then return humanize(n) end
-    end
-    return "Item"
-end
-
-local function tryPromptItem(p)
-    if not isFloor2() or not inCurrentRooms(p) then return end
-    local target = itemTarget(p)
-    if not target or tracked[target] then return end
-    if classify(target.Name) or ANCHORS[target.Name] or HIDE_NAMES[target.Name] then return end
-    local label = itemLabel(p, target)
-    if blacklisted(label) or blacklisted(target.Name) then return end
-    addEntry(target, "item", label)
-end
-
-local function tryPromptHide(p)
-    if not inCurrentRooms(p) then return end
-    local m = p:FindFirstAncestorOfClass("Model")
-    if not m or tracked[m] or SKIP_MODELS[m.Name] then return end
-    if classify(m.Name) or ANCHORS[m.Name] or ITEMS[norm(m.Name)] then return end
-    if m.Parent == workspace:FindFirstChild("CurrentRooms") then return end
-    if #m:GetDescendants() > 300 then return end
-    addEntry(m, "hide", humanize(m.Name))
-end
-
-local function containerTarget(p)
-    local cr = workspace:FindFirstChild("CurrentRooms")
-    local m = p:FindFirstAncestorOfClass("Model")
-    local depth = 0
-    while m and m ~= cr and depth < 4 do
-        if m.Parent == cr then return nil end
-        local l = string.lower(m.Name)
-        for _, w in ipairs(OPEN_BLOCK_WORDS) do
-            if l:find(w, 1, true) then return nil end
-        end
-        if containerName(l) and countParts(m, 150) <= 150 then return m end
-        local par = m.Parent
-        m = par and par:FindFirstAncestorOfClass("Model")
-        depth = depth + 1
-    end
-    return nil
-end
-
-local function tryPromptContainer(p)
-    if not p.Enabled or not inCurrentRooms(p) then return end
-    local m = containerTarget(p)
-    if not m or tracked[m] then return end
-    if classify(m.Name) or ANCHORS[m.Name] or HIDE_NAMES[m.Name] then return end
-    addEntry(m, "container", humanize(m.Name))
-    local e = tracked[m]
-    if e then e.prompt = p end
-end
-
-local function evalPrompt(p)
-    local a = string.lower(p.ActionText)
-    if a == "" then return end
-    if a == "hide" then
-        if S.HideESP or S.HideHL then tryPromptHide(p) end
-    elseif S.ItemScan and isItemPrompt(p, a) then
-        tryPromptItem(p)
-    elseif OPEN[a] and (S.ContESP or S.ContHL) then
-        tryPromptContainer(p)
-    end
-end
-
-local function promptScan()
-    for p, last in pairs(promptReg) do
-        if not p.Parent then
-            promptReg[p] = nil
-        else
-            local key = string.lower(p.ActionText) .. "|" .. p.ObjectText .. "|" .. tostring(p.Enabled)
-            if key ~= last then
-                promptReg[p] = key
-                evalPrompt(p)
+    countParts = function(x, limit)
+        local n = 0
+        for _, d in ipairs(x:GetDescendants()) do
+            if d:IsA("BasePart") then
+                n = n + 1
+                if n > limit then return n end
             end
         end
+        return n
     end
-end
 
-local function autoAllowed(p, a)
-    if isItemPrompt(p, a) then return true end
-    if OPEN[a] then
+    local function containerName(l)
+        for _, w in ipairs(D.CONTAINER_WORDS) do
+            if l:find(w, 1, true) then return true end
+        end
+        return false
+    end
+
+    local function blockedName(l)
+        for _, w in ipairs(D.OPEN_BLOCK_WORDS) do
+            if l:find(w, 1, true) then return true end
+        end
+        return false
+    end
+
+    local function isItemPrompt(p, a)
+        if D.PICK[a] then return true end
+        if p.Name == "ModulePrompt" and a ~= "" and not D.ITEM_BLOCK[a] then return true end
+        return false
+    end
+
+    local function pickTarget(p, limit)
+        local par = p.Parent
+        if not par then return nil end
+        local part = par
+        if par:IsA("Attachment") then part = par.Parent end
+        if not part then return nil end
+        local m
+        if part:IsA("Model") then
+            m = part
+        else
+            m = part:FindFirstAncestorOfClass("Model")
+        end
+        local cr = workspace:FindFirstChild("CurrentRooms")
+        if m and m ~= cr and m.Parent ~= cr and not D.SKIP_MODELS[m.Name] then
+            local l = string.lower(m.Name)
+            if not l:find("door", 1, true) and not containerName(l) and countParts(m, limit) <= limit then
+                return m
+            end
+        end
+        if part:IsA("BasePart") then return part end
+        return nil
+    end
+
+    local function labelFor(p, target)
+        local ot = p.ObjectText
+        if ot and ot ~= "" then return ot end
+        for _, k in ipairs({ "PropType", "ItemName", "Pickup" }) do
+            local v = target:GetAttribute(k)
+            if type(v) == "string" and v ~= "" then return v end
+        end
+        local names = { target.Name }
+        if target.Parent then names[2] = target.Parent.Name end
+        for _, n in ipairs(names) do
+            local key = norm(n)
+            if D.ITEMS[key] then return D.ITEMS[key] end
+            if key ~= "" and not D.GENERIC[key] then return humanize(n) end
+        end
+        return "Item"
+    end
+
+    local function known(target)
+        return classify(target.Name) or D.ANCHORS[target.Name] or D.HIDE_NAMES[target.Name]
+    end
+
+    local function tryItem(p)
+        if not isFloor2() or not inCurrentRooms(p) then return end
+        local target = pickTarget(p, 40)
+        if not target or tracked[target] or known(target) then return end
+        local label = labelFor(p, target)
+        if blacklisted(label) or blacklisted(target.Name) then return end
+        addEntry(target, "item", label)
+    end
+
+    local function containerTarget(p)
+        local cr = workspace:FindFirstChild("CurrentRooms")
         local m = p:FindFirstAncestorOfClass("Model")
         local depth = 0
-        while m and depth < 4 do
+        while m and m ~= cr and depth < 4 do
+            if m.Parent == cr then return nil end
             local l = string.lower(m.Name)
-            for _, w in ipairs(OPEN_BLOCK_WORDS) do
-                if l:find(w, 1, true) then return false end
-            end
+            if blockedName(l) then return nil end
+            if containerName(l) and countParts(m, 150) <= 150 then return m end
             local par = m.Parent
             m = par and par:FindFirstAncestorOfClass("Model")
             depth = depth + 1
         end
-        return true
+        return nil
     end
-    return false
-end
 
-local function triggerPrompt(p)
-    local oh, od, ol = p.HoldDuration, p.MaxActivationDistance, p.RequiresLineOfSight
-    pcall(function()
-        p.HoldDuration = 0
-        p.RequiresLineOfSight = false
-        p.MaxActivationDistance = math.max(od, S.AutoRange + 5)
-    end)
-    local fired = false
-    if type(fireproximityprompt) == "function" then
-        fired = pcall(fireproximityprompt, p)
+    local function tryContainer(p)
+        if not p.Enabled or not inCurrentRooms(p) then return end
+        local m = containerTarget(p)
+        if not m or tracked[m] or known(m) then return end
+        addEntry(m, "container", humanize(m.Name))
+        local e = tracked[m]
+        if e then e.prompt = p end
     end
-    if not fired then
-        pcall(function() p:InputHoldBegin() end)
-        task.wait(0.05)
-        pcall(function() p:InputHoldEnd() end)
-    end
-    task.wait(0.15)
-    pcall(function()
-        p.HoldDuration = oh
-        p.RequiresLineOfSight = ol
-        p.MaxActivationDistance = od
-    end)
-end
 
-local function autoStep()
-    local char = LP.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if not root then return end
-    local now = os.clock()
-    for p in pairs(promptReg) do
-        if not p.Parent then
-            promptReg[p] = nil
-        elseif p.Enabled then
-            local t = autoTried[p]
-            if not t or (t.n < 8 and now - t.t > 0.8) then
-                local pos = promptPos(p)
-                if pos and (pos - root.Position).Magnitude <= S.AutoRange then
-                    local a = string.lower(p.ActionText)
-                    if autoAllowed(p, a) then
-                        autoTried[p] = { t = now, n = (t and t.n or 0) + 1 }
-                        task.spawn(triggerPrompt, p)
+    local function tryHide(p)
+        if not inCurrentRooms(p) then return end
+        local m = p:FindFirstAncestorOfClass("Model")
+        if not m or tracked[m] or D.SKIP_MODELS[m.Name] then return end
+        if classify(m.Name) or D.ANCHORS[m.Name] or D.ITEMS[norm(m.Name)] then return end
+        if m.Parent == workspace:FindFirstChild("CurrentRooms") then return end
+        if #m:GetDescendants() > 300 then return end
+        addEntry(m, "hide", humanize(m.Name))
+    end
+
+    local function tryObject(p)
+        if not inCurrentRooms(p) then return end
+        local target = pickTarget(p, 250)
+        if not target or tracked[target] or known(target) then return end
+        if D.ITEMS[norm(target.Name)] then return end
+        addEntry(target, "object", labelFor(p, target))
+    end
+
+    evalPrompt = function(p)
+        local a = string.lower(p.ActionText)
+        if a == "" then return end
+        if a == "hide" then
+            if S.HideESP or S.HideHL then tryHide(p) end
+        elseif S.ItemScan and isItemPrompt(p, a) then
+            tryItem(p)
+        elseif D.OPEN[a] then
+            if S.ContESP or S.ContHL then tryContainer(p) end
+        elseif D.OBJ_ACTIONS[a] then
+            if S.ObjESP or S.ObjHL then tryObject(p) end
+        end
+    end
+
+    promptScan = function()
+        for p, last in pairs(promptReg) do
+            if not p.Parent then
+                promptReg[p] = nil
+            else
+                local key = string.lower(p.ActionText) .. "|" .. p.ObjectText .. "|" .. tostring(p.Enabled)
+                if key ~= last then
+                    promptReg[p] = key
+                    evalPrompt(p)
+                end
+            end
+        end
+    end
+
+    local function isGoldPrompt(p)
+        if isCoin(p.ObjectText) then return true end
+        local m = p:FindFirstAncestorOfClass("Model")
+        return m ~= nil and isCoin(m.Name)
+    end
+
+    local function autoKind(p, a)
+        if isItemPrompt(p, a) then
+            if isGoldPrompt(p) then return S.AutoGold end
+            return S.AutoItems
+        end
+        if D.OPEN[a] and S.AutoConts then
+            local m = p:FindFirstAncestorOfClass("Model")
+            local depth = 0
+            while m and depth < 4 do
+                if blockedName(string.lower(m.Name)) then return false end
+                local par = m.Parent
+                m = par and par:FindFirstAncestorOfClass("Model")
+                depth = depth + 1
+            end
+            return true
+        end
+        return false
+    end
+
+    local function lookOk(pos)
+        if not S.AutoLook then return true end
+        local cam = workspace.CurrentCamera
+        if not cam then return true end
+        local d = pos - cam.CFrame.Position
+        if d.Magnitude < 4 then return true end
+        return cam.CFrame.LookVector:Dot(d.Unit) > 0.3
+    end
+
+    local function trigger(p)
+        if autoBusy[p] then return end
+        autoBusy[p] = true
+        local fired = false
+        if type(fireproximityprompt) == "function" then
+            local oh = p.HoldDuration
+            if oh ~= 0 then pcall(function() p.HoldDuration = 0 end) end
+            fired = pcall(fireproximityprompt, p)
+            task.wait(0.05)
+            if oh ~= 0 then pcall(function() p.HoldDuration = oh end) end
+        end
+        if not fired then
+            local od, ol = p.MaxActivationDistance, p.RequiresLineOfSight
+            pcall(function()
+                p.MaxActivationDistance = math.max(od, S.AutoRange + 2)
+                p.RequiresLineOfSight = false
+            end)
+            pcall(function() p:InputHoldBegin() end)
+            task.wait(p.HoldDuration + 0.05)
+            pcall(function() p:InputHoldEnd() end)
+            pcall(function()
+                p.MaxActivationDistance = od
+                p.RequiresLineOfSight = ol
+            end)
+        end
+        task.wait(0.1)
+        autoBusy[p] = nil
+    end
+
+    autoStep = function()
+        local char = LP.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not root then return end
+        local now = os.clock()
+        for p in pairs(promptReg) do
+            if not p.Parent then
+                promptReg[p] = nil
+            elseif p.Enabled and not autoBusy[p] then
+                local t = autoTried[p]
+                if not t or (t.n < 8 and now - t.t > 0.8) then
+                    local pos = promptPos(p)
+                    if pos and (pos - root.Position).Magnitude <= S.AutoRange and lookOk(pos) then
+                        if autoKind(p, string.lower(p.ActionText)) then
+                            autoTried[p] = { t = now, n = (t and t.n or 0) + 1 }
+                            task.spawn(trigger, p)
+                        end
                     end
                 end
             end
         end
+    end
+
+    reachPrompt = function(p)
+        if S.ReachOn then
+            if reachOrig[p] == nil then reachOrig[p] = p.MaxActivationDistance end
+            p.MaxActivationDistance = reachOrig[p] * S.ReachMult
+        end
+    end
+
+    setReach = function(on)
+        task.spawn(function()
+            local n = 0
+            for _, d in ipairs(workspace:GetDescendants()) do
+                if d:IsA("ProximityPrompt") then
+                    if on then
+                        reachPrompt(d)
+                    elseif reachOrig[d] ~= nil then
+                        pcall(function() d.MaxActivationDistance = reachOrig[d] end)
+                        reachOrig[d] = nil
+                    end
+                end
+                n = n + 1
+                if n % chunkSize() == 0 then task.wait() end
+            end
+        end)
     end
 end
 
@@ -1414,6 +1748,7 @@ end
 local function setFreecam(on)
     local cam = workspace.CurrentCamera
     if not cam then return end
+    if on and not allowed("Freecam") then return end
     if on and not fc.active then
         fc.active = true
         fc.prevType = cam.CameraType
@@ -1462,6 +1797,59 @@ local function setFov(on)
             cam.FieldOfView = origFov
             origFov = nil
         end
+    end
+end
+
+connect(LP.Idled, function()
+    if S.AntiAFK then
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.new())
+        end)
+    end
+end)
+
+local setStats
+do
+    local label = Instance.new("TextLabel")
+    label.Name = "Stats"
+    label.AnchorPoint = Vector2.new(1, 0)
+    label.Position = UDim2.new(1, -14, 0, 14)
+    label.Size = UDim2.fromOffset(158, 30)
+    label.BackgroundColor3 = BLACK
+    label.BackgroundTransparency = 0.08
+    label.TextColor3 = WHITE
+    label.Font = Enum.Font.Nunito
+    label.TextSize = 14
+    label.Text = ""
+    label.Visible = false
+    label.Parent = gui
+    local lc = Instance.new("UICorner")
+    lc.CornerRadius = UDim.new(0, 10)
+    lc.Parent = label
+    local ls = Instance.new("UIStroke")
+    ls.Color = Color3.fromRGB(45, 45, 45)
+    ls.Thickness = 1
+    ls.Parent = label
+
+    local acc, frames = 0, 0
+    connect(RunService.RenderStepped, function(dt)
+        if not label.Visible then return end
+        acc = acc + dt
+        frames = frames + 1
+        if acc >= 0.5 then
+            local fps = math.floor(frames / acc + 0.5)
+            local ping = 0
+            pcall(function()
+                ping = math.floor(StatsService.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5)
+            end)
+            label.Text = fps .. " FPS    " .. ping .. " ms"
+            acc, frames = 0, 0
+        end
+    end)
+
+    setStats = function(on)
+        label.Visible = (on and allowed("Stats")) and true or false
     end
 end
 
@@ -1637,7 +2025,7 @@ do
     lb.Text = "0:00:00"
     lb.Parent = frame
 
-        local startT = os.clock()
+    local startT = os.clock()
     local lastSec = -1
 
     setTimer = function(on)
@@ -1684,6 +2072,29 @@ do
     end)
 end
 
+local objCache = {}
+local function objectKind(n)
+    local c = objCache[n]
+    if c ~= nil then
+        if c == false then return nil end
+        return c[1], c[2]
+    end
+    local w = " " .. (string.lower(humanize(n)):gsub("[_%s]+", " ")) .. " "
+    local kind, label
+    if w:find(" gloombat egg", 1, true) then
+        kind, label = "hazard", "Gloombat Egg"
+    else
+        for word, lb in pairs(D.OBJ_WORDS) do
+            if w:find(" " .. word .. " ", 1, true) then
+                kind, label = "object", lb
+                break
+            end
+        end
+    end
+    objCache[n] = kind and { kind, label } or false
+    return kind, label
+end
+
 local function handle(inst)
     if S.Flash then flashObject(inst) end
     if inst:IsA("Model") then
@@ -1693,23 +2104,31 @@ local function handle(inst)
             addEntry(inst, "mon", mon)
             return
         end
-        local an = ANCHORS[n]
+        local an = D.ANCHORS[n]
         if an then
             if isFloor2() and inCurrentRooms(inst) then addEntry(inst, "anchor", an) end
             return
         end
-        local it = ITEMS[norm(n)]
+        local it = D.ITEMS[norm(n)]
         if it then
             if isFloor2() and inCurrentRooms(inst) and not blacklisted(n) then
                 addEntry(inst, "item", it)
             end
             return
         end
-        if HIDE_NAMES[n] and (S.HideESP or S.HideHL) and inCurrentRooms(inst) then
-            addEntry(inst, "hide", humanize(n))
+        if D.HIDE_NAMES[n] then
+            if (S.HideESP or S.HideHL) and inCurrentRooms(inst) then
+                addEntry(inst, "hide", humanize(n))
+            end
+            return
+        end
+        if (S.ObjESP or S.ObjHL) and inCurrentRooms(inst) then
+            local k, l = objectKind(n)
+            if k and countParts(inst, 250) <= 250 then addEntry(inst, k, l) end
         end
     elseif inst:IsA("ProximityPrompt") then
         setPrompt(inst)
+        reachPrompt(inst)
         if inCurrentRooms(inst) then promptReg[inst] = "" end
     elseif inst:IsA("Light") or inst:IsA("Fire") then
         if lightsOff() then killLight(inst) end
@@ -1812,12 +2231,24 @@ local function startLoops()
     local a1, a2, a3, a4, a5, a6 = 0, 0, 0, 0, 0, 0
     local wasF2 = false
     local tracersShown = false
+    local probeT, probeN = 0, 0
 
     connect(RunService.Heartbeat, function(dt)
         a1, a2, a3, a4, a5, a6 = a1 + dt, a2 + dt, a3 + dt, a4 + dt, a5 + dt, a6 + dt
         local cam = workspace.CurrentCamera
 
-        if a1 >= (S.Flash and 0.25 or 0.1) then
+        if probeFps == nil then
+            probeT = probeT + dt
+            probeN = probeN + 1
+            if probeT >= 4 then
+                probeFps = math.floor(probeN / probeT + 0.5)
+                if probeFps < (MOBILE and 30 or 25) then
+                    notify("Low FPS (" .. probeFps .. "). Try Frame in the Flash tab", "lowfps")
+                end
+            end
+        end
+
+        if a1 >= ((S.Flash or MOBILE) and 0.25 or 0.1) then
             a1 = 0
             local pos = cam and cam.CFrame.Position
             for m, e in pairs(tracked) do
@@ -1905,14 +2336,14 @@ local function startLoops()
             end
         end
 
-        if S.Tracers then
+        if S.Tracers and allowed("Tracers") then
             local cam = workspace.CurrentCamera
             if cam then
                 tracersShown = true
                 local vp = cam.ViewportSize
                 local ox, oy = vp.X / 2, vp.Y
                 for _, e in pairs(tracked) do
-                    if e.kind == "mon" and e.part and e.hl and e.bb.Enabled then
+                    if e.kind == "mon" and e.part and e.bb and e.bb.Enabled and cfgGet("mon", e.name, "t") then
                         local f = e.tracer
                         if not f then
                             f = Instance.new("Frame")
@@ -1923,6 +2354,7 @@ local function startLoops()
                             f.Parent = tracerFolder
                             e.tracer = f
                         end
+                        f.BackgroundColor3 = colorOf("mon")
                         local pt = cam:WorldToViewportPoint(e.part.Position)
                         local x, y = pt.X, pt.Y
                         if pt.Z < 0 then
@@ -1952,7 +2384,7 @@ local function startLoops()
 
     task.spawn(function()
         while running do
-            task.wait(S.Flash and 60 or 30)
+            task.wait((S.Flash or MOBILE) and 60 or 30)
             if not running then break end
             safe("sweep", fullSweep)
         end
@@ -1961,9 +2393,14 @@ local function startLoops()
     task.spawn(function() safe("scan", fullSweep) end)
 end
 
-
 local function buildUI()
-    local MIN_W, MIN_H = 520, 300
+    local MIN_W, MIN_H = 600, 360
+
+    local function tween(o, t, props)
+        local tw = TweenService:Create(o, TweenInfo.new(t, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props)
+        tw:Play()
+        return tw
+    end
 
     local FONT_BOLD
     pcall(function()
@@ -2018,32 +2455,46 @@ local function buildUI()
         return w, h
     end
 
-    local win = Instance.new("Frame")
+    local painterList = {}
+    local heavyRows = {}
+
+    local function heavy(row)
+        heavyRows[#heavyRows + 1] = row
+        row.Visible = not MOBILE
+        return row
+    end
+
+    local function applyDevice()
+        for _, r in ipairs(heavyRows) do r.Visible = not MOBILE end
+    end
+
+    local win = Instance.new("CanvasGroup")
     win.Name = "Window"
     local w0, h0 = fitSize()
     local vp0 = viewport()
     win.Size = UDim2.fromOffset(w0, h0)
     win.Position = UDim2.fromOffset(math.floor((vp0.X - w0) / 2), math.floor((vp0.Y - h0) / 2))
     win.BackgroundColor3 = C_BG
+    win.BackgroundTransparency = 0.03
     win.BorderSizePixel = 0
-    win.ClipsDescendants = true
     win.Active = true
     win.Visible = false
     win.Parent = gui
-    corner(win, 16)
-    outline(win, Color3.fromRGB(40, 40, 40))
+    corner(win, 18)
+    outline(win, Color3.fromRGB(44, 44, 44))
+    local restPos = win.Position
 
     local dragBtn = Instance.new("TextButton")
-    dragBtn.Size = UDim2.new(1, 0, 0, 34)
+    dragBtn.Size = UDim2.new(1, 0, 0, 36)
     dragBtn.BackgroundTransparency = 1
     dragBtn.Text = ""
     dragBtn.AutoButtonColor = false
     dragBtn.Parent = win
 
-        local pill = Instance.new("Frame")
+    local pill = Instance.new("Frame")
     pill.AnchorPoint = Vector2.new(0.5, 0)
-    pill.Position = UDim2.new(0.5, 0, 0, 11)
-    pill.Size = UDim2.fromOffset(76, 5)
+    pill.Position = UDim2.new(0.5, 0, 0, 12)
+    pill.Size = UDim2.fromOffset(84, 5)
     pill.BackgroundColor3 = WHITE
     pill.BorderSizePixel = 0
     pill.Parent = dragBtn
@@ -2052,7 +2503,7 @@ local function buildUI()
     local function circleBtn(txt, xOff)
         local b = Instance.new("TextButton")
         b.AnchorPoint = Vector2.new(1, 0)
-        b.Position = UDim2.new(1, xOff, 0, 6)
+        b.Position = UDim2.new(1, xOff, 0, 7)
         b.Size = UDim2.fromOffset(22, 22)
         b.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
         b.AutoButtonColor = false
@@ -2063,31 +2514,37 @@ local function buildUI()
         b.TextColor3 = WHITE
         b.Parent = win
         corner(b, 11)
+        b.MouseEnter:Connect(function() tween(b, 0.12, { BackgroundColor3 = Color3.fromRGB(48, 48, 48) }) end)
+        b.MouseLeave:Connect(function() tween(b, 0.12, { BackgroundColor3 = Color3.fromRGB(22, 22, 22) }) end)
         return b
     end
 
-    local minBtn = circleBtn("-", -42)
-    local closeBtn = circleBtn("×", -14)
+    local minBtn = circleBtn("-", -44)
+    local closeBtn = circleBtn("×", -16)
 
     local body = Instance.new("Frame")
-    body.Position = UDim2.fromOffset(0, 36)
-    body.Size = UDim2.new(1, 0, 1, -36)
+    body.Position = UDim2.fromOffset(0, 40)
+    body.Size = UDim2.new(1, 0, 1, -40)
     body.BackgroundTransparency = 1
     body.Parent = win
 
     local side = Instance.new("Frame")
-    side.Position = UDim2.fromOffset(12, 0)
-    side.Size = UDim2.new(0, 152, 1, -12)
+    side.Position = UDim2.fromOffset(14, 0)
+    side.Size = UDim2.new(0, 160, 1, -14)
     side.BackgroundColor3 = C_SIDE
     side.BorderSizePixel = 0
     side.Parent = body
-    corner(side, 12)
+    corner(side, 14)
     outline(side)
 
-    local tabList = Instance.new("Frame")
+    local tabList = Instance.new("ScrollingFrame")
     tabList.Position = UDim2.fromOffset(8, 8)
-    tabList.Size = UDim2.new(1, -16, 1, -40)
+    tabList.Size = UDim2.new(1, -16, 1, -34)
     tabList.BackgroundTransparency = 1
+    tabList.BorderSizePixel = 0
+    tabList.ScrollBarThickness = 0
+    tabList.CanvasSize = UDim2.new()
+    tabList.AutomaticCanvasSize = Enum.AutomaticSize.Y
     tabList.Parent = side
     local sideLayout = Instance.new("UIListLayout", tabList)
     sideLayout.Padding = UDim.new(0, 4)
@@ -2095,24 +2552,35 @@ local function buildUI()
 
     local ver = textLabel(side, "open2  " .. VERSION, 11, Color3.fromRGB(95, 95, 95))
     ver.AnchorPoint = Vector2.new(0, 1)
-    ver.Position = UDim2.new(0, 14, 1, -8)
-    ver.Size = UDim2.new(1, -28, 0, 14)
+    ver.Position = UDim2.new(0, 16, 1, -8)
+    ver.Size = UDim2.new(1, -32, 0, 14)
 
     local contentHolder = Instance.new("Frame")
-    contentHolder.Position = UDim2.fromOffset(176, 0)
-    contentHolder.Size = UDim2.new(1, -188, 1, -12)
+    contentHolder.Position = UDim2.fromOffset(186, 0)
+    contentHolder.Size = UDim2.new(1, -200, 1, -14)
     contentHolder.BackgroundTransparency = 1
+    contentHolder.ClipsDescendants = true
     contentHolder.Parent = body
 
     local pages, tabButtons, tabBars, tabCount = {}, {}, {}, 0
-    local painters = {}
     local pageOrder = {}
 
     local function selectTab(name)
-        for n, p in pairs(pages) do p.Visible = (n == name) end
+        for n, p in pairs(pages) do
+            local on = (n == name)
+            if on and not p.Visible and S.Anim then
+                p.Position = UDim2.fromOffset(18, 0)
+                tween(p, 0.22, { Position = UDim2.fromOffset(0, 0) })
+            end
+            p.Visible = on
+        end
         for n, b in pairs(tabButtons) do
             local on = (n == name)
-            b.BackgroundTransparency = on and 0 or 1
+            if S.Anim then
+                tween(b, 0.15, { BackgroundTransparency = on and 0 or 1 })
+            else
+                b.BackgroundTransparency = on and 0 or 1
+            end
             b.TextColor3 = on and WHITE or GREY
             tabBars[n].Visible = on
         end
@@ -2122,7 +2590,7 @@ local function buildUI()
         tabCount = tabCount + 1
         local b = Instance.new("TextButton")
         b.LayoutOrder = tabCount
-        b.Size = UDim2.new(1, 0, 0, 36)
+        b.Size = UDim2.new(1, 0, 0, 38)
         b.BackgroundColor3 = C_SEL
         b.BackgroundTransparency = 1
         b.AutoButtonColor = false
@@ -2133,14 +2601,14 @@ local function buildUI()
         b.TextColor3 = GREY
         b.TextXAlignment = Enum.TextXAlignment.Left
         b.Parent = tabList
-        corner(b, 10)
+        corner(b, 11)
         local pad = Instance.new("UIPadding", b)
-        pad.PaddingLeft = UDim.new(0, 18)
+        pad.PaddingLeft = UDim.new(0, 20)
 
         local bar = Instance.new("Frame")
         bar.AnchorPoint = Vector2.new(0, 0.5)
-        bar.Position = UDim2.new(0, -10, 0.5, 0)
-        bar.Size = UDim2.fromOffset(3, 16)
+        bar.Position = UDim2.new(0, -12, 0.5, 0)
+        bar.Size = UDim2.fromOffset(3, 18)
         bar.BackgroundColor3 = WHITE
         bar.BorderSizePixel = 0
         bar.Visible = false
@@ -2162,7 +2630,14 @@ local function buildUI()
         lay.SortOrder = Enum.SortOrder.LayoutOrder
         local pp = Instance.new("UIPadding", page)
         pp.PaddingRight = UDim.new(0, 10)
-        pp.PaddingBottom = UDim.new(0, 10)
+        pp.PaddingBottom = UDim.new(0, 12)
+
+        b.MouseEnter:Connect(function()
+            if not tabBars[name].Visible then tween(b, 0.12, { BackgroundTransparency = 0.6 }) end
+        end)
+        b.MouseLeave:Connect(function()
+            if not tabBars[name].Visible then tween(b, 0.12, { BackgroundTransparency = 1 }) end
+        end)
 
         pages[name] = page
         tabButtons[name] = b
@@ -2184,97 +2659,113 @@ local function buildUI()
         r.BorderSizePixel = 0
         r.LayoutOrder = nextOrder(page)
         r.Parent = page
-        corner(r, 12)
+        corner(r, 13)
         outline(r)
+        r.MouseEnter:Connect(function()
+            if S.Anim then tween(r, 0.12, { BackgroundColor3 = C_HOVER }) else r.BackgroundColor3 = C_HOVER end
+        end)
+        r.MouseLeave:Connect(function()
+            if S.Anim then tween(r, 0.12, { BackgroundColor3 = C_ROW }) else r.BackgroundColor3 = C_ROW end
+        end)
         return r
     end
 
     local function rowTexts(r, title, sub)
         local t = textLabel(r, title, 15, WHITE)
-        t.Position = UDim2.fromOffset(16, sub and 7 or 0)
-        t.Size = UDim2.new(1, -96, 0, sub and 20 or 42)
+        t.Position = UDim2.fromOffset(18, sub and 8 or 0)
+        t.Size = UDim2.new(1, -100, 0, sub and 20 or 44)
         if sub then
             local s = textLabel(r, sub, 11, GREY)
-            s.Position = UDim2.fromOffset(16, 27)
-            s.Size = UDim2.new(1, -96, 0, 14)
+            s.Position = UDim2.fromOffset(18, 29)
+            s.Size = UDim2.new(1, -100, 0, 14)
         end
     end
 
     local function addSection(page, title)
-        local l = textLabel(page, string.upper(title), 12, GREY)
-        l.Size = UDim2.new(1, 0, 0, 22)
+        local l = textLabel(page, string.upper(title), 12, Color3.fromRGB(125, 125, 125))
+        l.Size = UDim2.new(1, 0, 0, 24)
         l.LayoutOrder = nextOrder(page)
         local pad = Instance.new("UIPadding", l)
         pad.PaddingLeft = UDim.new(0, 6)
         bold(l)
     end
 
-    local function addToggle(page, title, sub, key, cb)
-        local r = newRow(page, sub and 50 or 42)
-        rowTexts(r, title, sub)
-
+    local function makeSwitch(parent, w, h, getFn, setFn, afterFn)
         local track = Instance.new("Frame")
-        track.AnchorPoint = Vector2.new(1, 0.5)
-        track.Position = UDim2.new(1, -16, 0.5, 0)
-        track.Size = UDim2.fromOffset(42, 24)
+        track.Size = UDim2.fromOffset(w, h)
         track.BorderSizePixel = 0
-        track.Parent = r
-        corner(track, 12)
-
+        track.Parent = parent
+        corner(track, math.floor(h / 2))
+        local ks = h - 6
         local knob = Instance.new("Frame")
         knob.AnchorPoint = Vector2.new(0, 0.5)
-        knob.Size = UDim2.fromOffset(18, 18)
+        knob.Size = UDim2.fromOffset(ks, ks)
         knob.BorderSizePixel = 0
         knob.Parent = track
-        corner(knob, 9)
+        corner(knob, math.floor(ks / 2))
 
         local function paint(animate)
-            local on = S[key]
-            local pos = on and UDim2.new(0, 21, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)
+            local on = getFn()
+            local pos = on and UDim2.new(0, w - ks - 3, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)
             local tcol = on and WHITE or C_OFF
             local kcol = on and BLACK or Color3.fromRGB(135, 135, 135)
-            if animate then
-                TweenService:Create(knob, TweenInfo.new(0.14), { Position = pos, BackgroundColor3 = kcol }):Play()
-                TweenService:Create(track, TweenInfo.new(0.14), { BackgroundColor3 = tcol }):Play()
+            if animate and S.Anim then
+                tween(knob, 0.14, { Position = pos, BackgroundColor3 = kcol })
+                tween(track, 0.14, { BackgroundColor3 = tcol })
             else
                 knob.Position = pos
                 knob.BackgroundColor3 = kcol
                 track.BackgroundColor3 = tcol
             end
         end
-        painters[key] = function() paint(false) end
+        painterList[#painterList + 1] = function() paint(false) end
         paint(false)
 
+        local function flip()
+            setFn(not getFn())
+            paint(true)
+            if afterFn then
+                local v = getFn()
+                task.spawn(function() safe("toggle", afterFn, v) end)
+            end
+            reconcile()
+            scheduleSave()
+        end
+        return track, flip
+    end
+
+    local function addToggleFn(page, title, sub, getFn, setFn, cb)
+        local r = newRow(page, sub and 54 or 46)
+        rowTexts(r, title, sub)
+        local track, flip = makeSwitch(r, 46, 26, getFn, setFn, cb)
+        track.AnchorPoint = Vector2.new(1, 0.5)
+        track.Position = UDim2.new(1, -18, 0.5, 0)
         local hit = Instance.new("TextButton")
         hit.Size = UDim2.new(1, 0, 1, 0)
         hit.BackgroundTransparency = 1
         hit.Text = ""
         hit.Parent = r
-        hit.MouseButton1Click:Connect(function()
-            S[key] = not S[key]
-            paint(true)
-            if cb then
-                local on = S[key]
-                task.spawn(function() safe(key, cb, on) end)
-            end
-            reconcile()
-            scheduleSave()
-        end)
+        hit.MouseButton1Click:Connect(flip)
+        return r
+    end
+
+    local function addToggle(page, title, sub, key, cb)
+        return addToggleFn(page, title, sub, function() return S[key] end, function(v) S[key] = v end, cb)
     end
 
     local function addSlider(page, title, key, min, max, cb)
-        local r = newRow(page, 58)
+        local r = newRow(page, 62)
         local t = textLabel(r, title, 15, WHITE)
-        t.Position = UDim2.fromOffset(16, 8)
-        t.Size = UDim2.new(1, -100, 0, 20)
+        t.Position = UDim2.fromOffset(18, 9)
+        t.Size = UDim2.new(1, -110, 0, 20)
         local v = textLabel(r, "", 14, GREY, Enum.TextXAlignment.Right)
         v.AnchorPoint = Vector2.new(1, 0)
-        v.Position = UDim2.new(1, -16, 0, 8)
-        v.Size = UDim2.fromOffset(64, 20)
+        v.Position = UDim2.new(1, -18, 0, 9)
+        v.Size = UDim2.fromOffset(70, 20)
 
         local track = Instance.new("Frame")
-        track.Position = UDim2.fromOffset(16, 40)
-        track.Size = UDim2.new(1, -32, 0, 6)
+        track.Position = UDim2.fromOffset(18, 44)
+        track.Size = UDim2.new(1, -36, 0, 6)
         track.BackgroundColor3 = C_OFF
         track.BorderSizePixel = 0
         track.Parent = r
@@ -2290,23 +2781,23 @@ local function buildUI()
         local knob = Instance.new("Frame")
         knob.AnchorPoint = Vector2.new(0.5, 0.5)
         knob.Position = UDim2.new(1, 0, 0.5, 0)
-        knob.Size = UDim2.fromOffset(14, 14)
+        knob.Size = UDim2.fromOffset(16, 16)
         knob.BackgroundColor3 = WHITE
         knob.BorderSizePixel = 0
         knob.Parent = fill
-        corner(knob, 7)
+        corner(knob, 8)
 
         local function paint()
             local a = (S[key] - min) / (max - min)
             fill.Size = UDim2.new(a, 0, 1, 0)
             v.Text = tostring(S[key])
         end
-        painters[key] = paint
+        painterList[#painterList + 1] = paint
         paint()
 
         local hit = Instance.new("TextButton")
-        hit.Position = UDim2.fromOffset(8, 30)
-        hit.Size = UDim2.new(1, -16, 0, 26)
+        hit.Position = UDim2.fromOffset(10, 32)
+        hit.Size = UDim2.new(1, -20, 0, 28)
         hit.BackgroundTransparency = 1
         hit.Text = ""
         hit.Parent = r
@@ -2338,9 +2829,10 @@ local function buildUI()
                 scheduleSave()
             end
         end)
+        return r
     end
 
-    local function addCollapsible(page, title, sub, builder)
+    local function newBox(page)
         local box = Instance.new("Frame")
         box.Size = UDim2.new(1, 0, 0, 0)
         box.AutomaticSize = Enum.AutomaticSize.Y
@@ -2350,20 +2842,104 @@ local function buildUI()
         local bl = Instance.new("UIListLayout", box)
         bl.Padding = UDim.new(0, 8)
         bl.SortOrder = Enum.SortOrder.LayoutOrder
+        return box
+    end
 
+    local function newHead(box, height)
         local head = Instance.new("Frame")
-        head.Size = UDim2.new(1, 0, 0, sub and 50 or 42)
+        head.Size = UDim2.new(1, 0, 0, height)
         head.BackgroundColor3 = C_ROW
         head.BorderSizePixel = 0
         head.LayoutOrder = 1
         head.Parent = box
-        corner(head, 12)
+        corner(head, 13)
         outline(head)
+        head.MouseEnter:Connect(function() tween(head, 0.12, { BackgroundColor3 = C_HOVER }) end)
+        head.MouseLeave:Connect(function() tween(head, 0.12, { BackgroundColor3 = C_ROW }) end)
+        return head
+    end
+
+    local function newList(page)
+        local f = newBox(page)
+        pageOrder[f] = 0
+        return f
+    end
+
+    local function addDropdown(page, title, options, key, cb)
+        local box = newBox(page)
+        local head = newHead(box, 46)
+        rowTexts(head, title, nil)
+
+        local val = Instance.new("TextButton")
+        val.AnchorPoint = Vector2.new(1, 0.5)
+        val.Position = UDim2.new(1, -12, 0.5, 0)
+        val.Size = UDim2.fromOffset(124, 28)
+        val.BackgroundColor3 = C_SEL
+        val.BorderSizePixel = 0
+        val.Font = Enum.Font.Nunito
+        val.TextSize = 14
+        val.TextColor3 = WHITE
+        val.AutoButtonColor = false
+        val.Parent = head
+        corner(val, 9)
+
+        local list = Instance.new("Frame")
+        list.Size = UDim2.new(1, 0, 0, 0)
+        list.AutomaticSize = Enum.AutomaticSize.Y
+        list.BackgroundTransparency = 1
+        list.Visible = false
+        list.LayoutOrder = 2
+        list.Parent = box
+        local ll = Instance.new("UIListLayout", list)
+        ll.Padding = UDim.new(0, 6)
+        ll.SortOrder = Enum.SortOrder.LayoutOrder
+        local lp = Instance.new("UIPadding", list)
+        lp.PaddingLeft = UDim.new(0, 14)
+
+        local function paint()
+            val.Text = S[key] .. "   " .. (list.Visible and "^" or "v")
+        end
+        painterList[#painterList + 1] = paint
+
+        for i, opt in ipairs(options) do
+            local ob = Instance.new("TextButton")
+            ob.LayoutOrder = i
+            ob.Size = UDim2.new(1, 0, 0, 34)
+            ob.BackgroundColor3 = C_ROW
+            ob.BorderSizePixel = 0
+            ob.AutoButtonColor = false
+            ob.Font = Enum.Font.Nunito
+            ob.Text = opt
+            ob.TextSize = 14
+            ob.TextColor3 = WHITE
+            ob.Parent = list
+            corner(ob, 11)
+            outline(ob)
+            ob.MouseButton1Click:Connect(function()
+                S[key] = opt
+                list.Visible = false
+                paint()
+                if cb then task.spawn(function() safe(key, cb, opt) end) end
+                scheduleSave()
+            end)
+        end
+
+        val.MouseButton1Click:Connect(function()
+            list.Visible = not list.Visible
+            paint()
+        end)
+        paint()
+        return box
+    end
+
+    local function addCollapsible(page, title, sub, builder)
+        local box = newBox(page)
+        local head = newHead(box, sub and 54 or 46)
         rowTexts(head, title, sub)
 
         local arrow = textLabel(head, "v", 14, GREY, Enum.TextXAlignment.Right)
         arrow.AnchorPoint = Vector2.new(1, 0.5)
-        arrow.Position = UDim2.new(1, -18, 0.5, 0)
+        arrow.Position = UDim2.new(1, -20, 0.5, 0)
         arrow.Size = UDim2.fromOffset(20, 20)
 
         local content = Instance.new("Frame")
@@ -2390,15 +2966,16 @@ local function buildUI()
             content.Visible = not content.Visible
             arrow.Text = content.Visible and "^" or "v"
         end)
+        return box
     end
 
     local function addAction(page, title, sub, btnText, cb)
-        local r = newRow(page, sub and 50 or 42)
+        local r = newRow(page, sub and 54 or 46)
         rowTexts(r, title, sub)
         local b = Instance.new("TextButton")
         b.AnchorPoint = Vector2.new(1, 0.5)
-        b.Position = UDim2.new(1, -14, 0.5, 0)
-        b.Size = UDim2.fromOffset(88, 28)
+        b.Position = UDim2.new(1, -16, 0.5, 0)
+        b.Size = UDim2.fromOffset(92, 30)
         b.BackgroundColor3 = WHITE
         b.BorderSizePixel = 0
         b.AutoButtonColor = false
@@ -2407,9 +2984,11 @@ local function buildUI()
         b.TextSize = 14
         b.TextColor3 = BLACK
         b.Parent = r
-        corner(b, 9)
+        corner(b, 10)
+        b.MouseEnter:Connect(function() tween(b, 0.1, { BackgroundColor3 = Color3.fromRGB(215, 215, 215) }) end)
+        b.MouseLeave:Connect(function() tween(b, 0.1, { BackgroundColor3 = WHITE }) end)
         b.MouseButton1Click:Connect(function() task.spawn(cb, b) end)
-        return b
+        return r, b
     end
 
     local function addInfo(page, str)
@@ -2420,18 +2999,92 @@ local function buildUI()
         r.BorderSizePixel = 0
         r.LayoutOrder = nextOrder(page)
         r.Parent = page
-        corner(r, 12)
+        corner(r, 13)
         outline(r)
         local pad = Instance.new("UIPadding", r)
-        pad.PaddingTop = UDim.new(0, 10)
-        pad.PaddingBottom = UDim.new(0, 10)
-        pad.PaddingLeft = UDim.new(0, 16)
-        pad.PaddingRight = UDim.new(0, 16)
+        pad.PaddingTop = UDim.new(0, 12)
+        pad.PaddingBottom = UDim.new(0, 12)
+        pad.PaddingLeft = UDim.new(0, 18)
+        pad.PaddingRight = UDim.new(0, 18)
         local l = textLabel(r, str, 12, GREY)
         l.Size = UDim2.new(1, 0, 0, 0)
         l.AutomaticSize = Enum.AutomaticSize.Y
         l.TextWrapped = true
         l.TextYAlignment = Enum.TextYAlignment.Top
+        return l
+    end
+
+    local knownLabels = { mon = {}, item = {}, container = {}, hide = {}, object = {} }
+    local lists = {}
+    local pMon
+
+    local function addDualRow(container, kind, label)
+        local r = newRow(container, 46)
+        local t = textLabel(r, label, 15, WHITE)
+        t.Position = UDim2.fromOffset(18, 0)
+        t.Size = UDim2.new(1, -190, 1, 0)
+
+        local function sw(field, caption, switchX, capX)
+            local cap = textLabel(r, caption, 11, GREY, Enum.TextXAlignment.Right)
+            cap.AnchorPoint = Vector2.new(1, 0.5)
+            cap.Position = UDim2.new(1, capX, 0.5, 0)
+            cap.Size = UDim2.fromOffset(28, 14)
+            local track, flip = makeSwitch(r, 38, 22, function()
+                return cfgGet(kind, label, field)
+            end, function(v)
+                cfgSet(kind, label, field, v)
+            end)
+            track.AnchorPoint = Vector2.new(1, 0.5)
+            track.Position = UDim2.new(1, switchX, 0.5, 0)
+            local hit = Instance.new("TextButton")
+            hit.Size = UDim2.new(1, 0, 1, 0)
+            hit.BackgroundTransparency = 1
+            hit.Text = ""
+            hit.Parent = track
+            hit.MouseButton1Click:Connect(flip)
+        end
+        sw("e", "ESP", -100, -144)
+        sw("h", "HL", -18, -62)
+    end
+
+    local function addMonster(label)
+        addCollapsible(pMon, label, nil, function(c)
+            local function opt(title, sub, field)
+                return addToggleFn(c, title, sub, function()
+                    return cfgGet("mon", label, field)
+                end, function(v)
+                    cfgSet("mon", label, field, v)
+                end)
+            end
+            opt("ESP", "Name label", "e")
+            opt("Highlight", "Overlay through walls", "h")
+            opt("Spawn Alert", "Notification when it appears", "a")
+            heavy(opt("Tracer", "Line from the screen bottom", "t"))
+        end)
+    end
+
+    local function addLabelRow(kind, label)
+        local k = (kind == "hazard") and "object" or kind
+        local known = knownLabels[k]
+        if not known or known[label] then return end
+        known[label] = true
+        if k == "mon" then
+            addMonster(label)
+        elseif lists[k] then
+            addDualRow(lists[k], k, label)
+        end
+    end
+
+    local infoLabel
+    local function refreshInfo()
+        if not infoLabel then return end
+        infoLabel.Text = "Version: " .. VERSION
+            .. "\nDevice: " .. deviceName .. "  (keyboard: " .. (UserInputService.KeyboardEnabled and "yes" or "no")
+            .. ", touch: " .. (UserInputService.TouchEnabled and "yes" or "no") .. ")"
+            .. "\nAverage FPS at start: " .. tostring(probeFps or "measuring")
+            .. "\nUI parent: " .. parentKind
+            .. "\nConfig files: " .. (fsOk and "yes" or "no")
+            .. "\nfireproximityprompt: " .. (type(fireproximityprompt) == "function" and "yes" or "no")
     end
 
     local listeningKey = false
@@ -2443,15 +3096,68 @@ local function buildUI()
         return Enum.KeyCode.T
     end
 
-        local minimized = false
+    local minimized = false
 
     local function applyWinSize()
         local w, h = fitSize()
-        win.Size = minimized and UDim2.fromOffset(w, 34) or UDim2.fromOffset(w, h)
+        win.Size = minimized and UDim2.fromOffset(w, 40) or UDim2.fromOffset(w, h)
+    end
+
+    local function testStyles()
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+        local base = cam.CFrame * CFrame.new(0, -1, -14)
+        local folder = Instance.new("Folder")
+        folder.Name = "open2_test"
+        folder.Parent = hlHolder
+        local specs = {
+            { x = -6, style = "Highlight", col = Color3.fromRGB(110, 255, 140) },
+            { x = 0, style = "Chams", col = Color3.fromRGB(255, 90, 90) },
+            { x = 6, style = "Outline", col = Color3.fromRGB(100, 160, 255) },
+        }
+        for _, sp in ipairs(specs) do
+            local part = Instance.new("Part")
+            part.Anchored = true
+            part.CanCollide = false
+            part.CanQuery = false
+            part.CanTouch = false
+            part.Size = Vector3.new(3, 3, 3)
+            part.Color = Color3.fromRGB(70, 70, 70)
+            part.Material = Enum.Material.SmoothPlastic
+            part.CFrame = base * CFrame.new(sp.x, 0, 0)
+            part.Parent = folder
+            if sp.style == "Highlight" then
+                local h = Instance.new("Highlight")
+                h.Adornee = part
+                h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                h.FillColor = sp.col
+                h.OutlineColor = sp.col
+                h.FillTransparency = 0.3
+                h.Parent = folder
+            elseif sp.style == "Chams" then
+                local a = Instance.new("BoxHandleAdornment")
+                a.Adornee = part
+                a.Size = part.Size
+                a.AlwaysOnTop = true
+                a.ZIndex = 5
+                a.Transparency = 0.35
+                a.Color3 = sp.col
+                a.Parent = folder
+            else
+                local sb = Instance.new("SelectionBox")
+                sb.Adornee = part
+                sb.Color3 = sp.col
+                sb.LineThickness = 0.05
+                sb.SurfaceTransparency = 1
+                sb.Parent = folder
+            end
+        end
+        notify("Test: green Highlight, red Chams, blue Outline", "test")
+        task.delay(8, function() folder:Destroy() end)
     end
 
     local function refreshAll()
-        for _, p in pairs(painters) do p() end
+        for _, p in ipairs(painterList) do p() end
         if keyBtn then keyBtn.Text = S.MenuKey end
         applyWinSize()
         applyTextSize()
@@ -2464,9 +3170,13 @@ local function buildUI()
         setFreecam(S.Freecam)
         setFov(S.FovOn)
         setTimer(S.Time)
+        setStats(S.Stats)
+        setReach(S.ReachOn)
         applyNearRooms(S.NearRooms)
         task.spawn(sweepPrompts, not S.Instant)
-        reconcile()
+        recolorAll()
+        applyDevice()
+        refreshInfo()
     end
 
     local function rescanIf(on)
@@ -2477,39 +3187,83 @@ local function buildUI()
         if S.Flash then task.spawn(refreshFlash) end
     end
 
+    local function onDevice()
+        detectDevice()
+        applyDevice()
+        if MOBILE then
+            setFreecam(false)
+            setStats(false)
+        else
+            setStats(S.Stats)
+        end
+        reconcile()
+        refreshInfo()
+    end
+
     local pVis = newTab("Visuals")
+    pMon = newTab("Monsters")
+    local pItem = newTab("Items")
+    local pObj = newTab("Objects")
     local pFloor = newTab("Floor 2")
     local pPlayer = newTab("Player")
-    local pEnt = newTab("Entities")
     local pFlash = newTab("Flash")
     local pSet = newTab("Settings")
 
     safe("tab Visuals", function()
-        addSection(pVis, "Entities")
-        addToggle(pVis, "Monster ESP", "Name label above every entity", "MonESP")
-        addToggle(pVis, "Monster Highlight", "White overlay, visible through walls", "MonHL")
-        addToggle(pVis, "Tracers", "Lines from the screen bottom to entities", "Tracers")
+        addSection(pVis, "Rendering")
+        addDropdown(pVis, "Highlight Style", { "Chams", "Highlight", "Outline" }, "Style", function() reconcile() end)
+        addSlider(pVis, "ESP Text Size", "TextSize", 12, 26, applyTextSize)
+        addSection(pVis, "Monsters")
+        addToggle(pVis, "Monster ESP", "Name label above every monster", "MonESP")
+        addToggle(pVis, "Monster Highlight", "Overlay visible through walls", "MonHL")
+        heavy(addToggle(pVis, "Tracers", "Lines from the screen bottom to monsters", "Tracers"))
         addToggle(pVis, "Show Distance", "Distance in meters on every label", "Dist")
-        addSection(pVis, "Objects")
+        addSection(pVis, "Doors")
         addToggle(pVis, "Door ESP", "Door number read from the door sign", "DoorESP")
-        addToggle(pVis, "Hiding Spot ESP", "Name labels on wardrobes and lockers", "HideESP", rescanIf)
-        addToggle(pVis, "Hiding Spot Highlight", "White overlay on hiding spots", "HideHL", rescanIf)
         addSection(pVis, "Range")
         addToggle(pVis, "Nearby Rooms Only", "Tracks the previous, current and next room", "NearRooms", applyNearRooms)
-        addSection(pVis, "Size")
-        addSlider(pVis, "ESP Text Size", "TextSize", 12, 26, applyTextSize)
+        addSection(pVis, "Alerts")
+        addToggle(pVis, "Spawn Alerts", "Notification feed on the left side", "Notify")
+        addToggle(pVis, "Alert Details", "Show direction and distance in alerts", "AlertInfo")
+    end)
+
+    safe("tab Monsters", function()
+        addSection(pMon, "Per monster settings")
+        addInfo(pMon, "Open a monster to turn its ESP, highlight, alert and tracer on or off. Monsters found in the game that are not listed here are added automatically.")
+        for _, l in ipairs(D.MON_LABELS) do addLabelRow("mon", l) end
+    end)
+
+    safe("tab Items", function()
+        addSection(pItem, "Items")
+        addToggle(pItem, "Item ESP", "Name labels on items", "ItemESP")
+        addToggle(pItem, "Item Highlight", "Overlay on items, not on containers or coins", "ItemHL")
+        addToggle(pItem, "Auto-detect Items", "Finds items from their pickup prompt", "ItemScan", rescanIf)
+        addSection(pItem, "Per item settings")
+        lists.item = newList(pItem)
+        for _, l in ipairs(D.ITEM_LABELS) do addLabelRow("item", l) end
+    end)
+
+    safe("tab Objects", function()
+        addSection(pObj, "Containers")
+        addToggle(pObj, "Container ESP", "Toolboxes, drawers and cabinets", "ContESP", rescanIf)
+        addToggle(pObj, "Container Highlight", "Overlay until they are opened", "ContHL", rescanIf)
+        lists.container = newList(pObj)
+        for _, l in ipairs(D.CONT_LABELS) do addLabelRow("container", l) end
+        addSection(pObj, "Hiding spots")
+        addToggle(pObj, "Hiding Spot ESP", "Name labels on wardrobes and lockers", "HideESP", rescanIf)
+        addToggle(pObj, "Hiding Spot Highlight", "Overlay on hiding spots", "HideHL", rescanIf)
+        lists.hide = newList(pObj)
+        for _, l in ipairs(D.HIDE_LABELS) do addLabelRow("hide", l) end
+        addSection(pObj, "Objectives and hazards")
+        addToggle(pObj, "Objective ESP", "Generators, levers, valves, terminals, Gloombat eggs", "ObjESP", rescanIf)
+        addToggle(pObj, "Objective Highlight", "Overlay on objectives and hazards", "ObjHL", rescanIf)
+        lists.object = newList(pObj)
+        addSection(pObj, "Anchors")
+        addToggle(pObj, "Anchor Highlight", "Overlay on Anchor machines", "Anchor")
     end)
 
     safe("tab Floor 2", function()
-        addSection(pFloor, "Items")
-        addToggle(pFloor, "Item ESP", "Name labels on items", "ItemESP")
-        addToggle(pFloor, "Item Highlight", "White overlay on items, not on containers or coins", "ItemHL")
-        addToggle(pFloor, "Auto-detect Items", "Finds items from their pickup prompt", "ItemScan", rescanIf)
-        addSection(pFloor, "Containers")
-        addToggle(pFloor, "Container ESP", "Toolboxes, drawers and cabinets", "ContESP", rescanIf)
-        addToggle(pFloor, "Container Highlight", "White overlay until they are opened", "ContHL", rescanIf)
         addSection(pFloor, "The Mines")
-        addToggle(pFloor, "Anchor Highlight", "White overlay on Anchor machines", "Anchor")
         addToggle(pFloor, "Bridge Fill", "Invisible floor over bridge gaps in rooms 141 to 150", "Bridge", setBridge)
         addToggle(pFloor, "Floor 2 Only", "Gamma and items only run on The Mines", "Floor2Only")
         addSection(pFloor, "Lighting")
@@ -2522,29 +3276,32 @@ local function buildUI()
         addSlider(pPlayer, "Speed Value", "SpeedValue", 0, 350)
         addToggle(pPlayer, "Noclip", "Walk through walls", "Noclip", setNoclip)
         addSection(pPlayer, "Camera")
-        addToggle(pPlayer, "Freecam", "WASD move, Q and E down and up, mouse to look, Shift faster", "Freecam", setFreecam)
-        addSlider(pPlayer, "Freecam Speed", "FreecamSpeed", 10, 200)
+        heavy(addToggle(pPlayer, "Freecam", "WASD move, Q and E down and up, mouse to look, Shift faster", "Freecam", setFreecam))
+        heavy(addSlider(pPlayer, "Freecam Speed", "FreecamSpeed", 10, 200))
         addToggle(pPlayer, "Field of View", "Off keeps the game's field of view", "FovOn", setFov)
         addSlider(pPlayer, "FOV Value", "FovValue", 40, 120)
         addSection(pPlayer, "Interaction")
         addToggle(pPlayer, "Instant Interact", "Hold prompts trigger instantly", "Instant", function(on)
             sweepPrompts(not on)
         end)
-        addToggle(pPlayer, "Auto Item", "Opens boxes and drawers, collects items in range", "AutoCollect", function(on)
+        addToggle(pPlayer, "Interact Reach", "Longer reach for every prompt", "ReachOn", setReach)
+        addSlider(pPlayer, "Reach Multiplier", "ReachMult", 1, 4, function() setReach(S.ReachOn) end)
+        addSection(pPlayer, "Auto Item")
+        addToggle(pPlayer, "Auto Item", "Opens containers and collects items in range", "AutoCollect", function(on)
             if on and type(fireproximityprompt) ~= "function" then
                 notify("No fireproximityprompt, using fallback", "fpp")
             end
         end)
+        addToggle(pPlayer, "Collect Items", "Pickups such as flashlights and fuses", "AutoItems")
+        addToggle(pPlayer, "Open Containers", "Toolboxes, drawers and cabinets", "AutoConts")
+        addToggle(pPlayer, "Collect Gold", "Coins and gold piles", "AutoGold")
+        addToggle(pPlayer, "Only When Looking", "Needs the target in front of the camera", "AutoLook")
         addSlider(pPlayer, "Auto Item Range", "AutoRange", 8, 120)
-        addSection(pPlayer, "Speedrun")
+        addSection(pPlayer, "Utilities")
         addToggle(pPlayer, "Time", "Shows a running timer from 0:00:00", "Time", setTimer)
         addAction(pPlayer, "Reset Time", "Back to 0:00:00", "Reset", function() resetTimer() end)
-    end)
-
-    safe("tab Entities", function()
-        addSection(pEnt, "Alerts")
-        addToggle(pEnt, "Spawn Alerts", "Notification feed on the left side", "Notify")
-        addToggle(pEnt, "Alert Details", "Show direction and distance in alerts", "AlertInfo")
+        heavy(addToggle(pPlayer, "Stats", "FPS and ping overlay", "Stats", setStats))
+        addToggle(pPlayer, "Anti AFK", "Stops the idle kick", "AntiAFK")
     end)
 
     safe("tab Flash", function()
@@ -2567,37 +3324,39 @@ local function buildUI()
 
     safe("tab Settings", function()
         addSection(pSet, "Interface")
-        local r = newRow(pSet, 42)
-        rowTexts(r, "Menu Key", nil)
-        keyBtn = Instance.new("TextButton")
-        keyBtn.AnchorPoint = Vector2.new(1, 0.5)
-        keyBtn.Position = UDim2.new(1, -14, 0.5, 0)
-        keyBtn.Size = UDim2.fromOffset(88, 28)
-        keyBtn.BackgroundColor3 = C_SEL
-        keyBtn.BorderSizePixel = 0
-        keyBtn.AutoButtonColor = false
-        keyBtn.Font = Enum.Font.Nunito
-        keyBtn.Text = S.MenuKey
-        keyBtn.TextSize = 14
-        keyBtn.TextColor3 = WHITE
-        keyBtn.Parent = r
-        corner(keyBtn, 9)
-        keyBtn.MouseButton1Click:Connect(function()
+        local kRow, kBtn = addAction(pSet, "Menu Key", "Click the key, then press a new one", S.MenuKey, function(b)
             listeningKey = true
-            keyBtn.Text = "Press key"
+            b.Text = "Press key"
         end)
+        heavy(kRow)
+        keyBtn = kBtn
+        addToggle(pSet, "Animations", "Fade and slide effects", "Anim")
+        heavy(addToggle(pSet, "Background Blur", "Blurs the game while the menu is open", "Blur"))
         addAction(pSet, "Window Size", "Drag the corner grip to resize freely", "Reset", function()
             S.WinW = DEFAULTS.WinW
             S.WinH = DEFAULTS.WinH
             applyWinSize()
             scheduleSave()
         end)
+        addSection(pSet, "Colors")
+        for _, c in ipairs({
+            { "Monster Color", "ColMon" }, { "Item Color", "ColItem" }, { "Container Color", "ColCont" },
+            { "Hiding Spot Color", "ColHide" }, { "Objective Color", "ColObj" },
+        }) do
+            addDropdown(pSet, c[1], D.PALETTE_ORDER, c[2], function() recolorAll() end)
+        end
+        addSection(pSet, "Rendering")
+        addAction(pSet, "Test Styles", "Shows three test blocks in front of you", "Test", testStyles)
+        addSection(pSet, "Device")
+        addDropdown(pSet, "Device Mode", { "Auto", "PC", "Mobile" }, "DeviceMode", onDevice)
+        infoLabel = addInfo(pSet, "")
         addSection(pSet, "Config")
         addAction(pSet, "Save Config", fsOk and "Also saved automatically" or "Not supported by this executor", "Save", function()
             notify(saveConfig() and "Config saved" or "Config saving is not supported", "cfg")
         end)
         addAction(pSet, "Load Config", nil, "Load", function()
             if loadConfig() then
+                detectDevice()
                 refreshAll()
                 notify("Config loaded", "cfg")
             else
@@ -2605,7 +3364,8 @@ local function buildUI()
             end
         end)
         addAction(pSet, "Reset Config", "Restore default settings", "Reset", function()
-            for k, v in pairs(DEFAULTS) do S[k] = v end
+            for k, v in pairs(DEFAULTS) do S[k] = deepCopy(v) end
+            detectDevice()
             refreshAll()
             scheduleSave()
             notify("Settings reset", "cfg")
@@ -2618,13 +3378,11 @@ local function buildUI()
         addAction(pSet, "Unload", "Remove the script and restore the game", "Unload", function()
             genv.open2_unload()
         end)
-        addInfo(pSet, "Version: " .. VERSION
-            .. "   |   UI parent: " .. parentKind
-            .. "   |   Config files: " .. (fsOk and "yes" or "no")
-            .. "   |   fireproximityprompt: " .. (type(fireproximityprompt) == "function" and "yes" or "no"))
     end)
 
     selectTab("Visuals")
+    applyDevice()
+    refreshInfo()
 
     local function clampWin()
         local vp = viewport()
@@ -2650,13 +3408,13 @@ local function buildUI()
 
     local grip = Instance.new("TextButton")
     grip.AnchorPoint = Vector2.new(1, 1)
-    grip.Position = UDim2.new(1, -6, 1, -6)
-    grip.Size = UDim2.fromOffset(22, 22)
+    grip.Position = UDim2.new(1, -8, 1, -8)
+    grip.Size = UDim2.fromOffset(24, 24)
     grip.BackgroundTransparency = 1
     grip.Text = ""
     grip.AutoButtonColor = false
     grip.Parent = win
-    local dots = { { 16, 16 }, { 16, 10 }, { 10, 16 }, { 16, 4 }, { 10, 10 }, { 4, 16 } }
+    local dots = { { 18, 18 }, { 18, 11 }, { 11, 18 }, { 18, 4 }, { 11, 11 }, { 4, 18 } }
     for _, d in ipairs(dots) do
         local dot = Instance.new("Frame")
         dot.Position = UDim2.fromOffset(d[1], d[2])
@@ -2699,6 +3457,7 @@ local function buildUI()
             if dragging then
                 dragging = false
                 clampWin()
+                restPos = win.Position
             end
             if resizing then
                 resizing = false
@@ -2714,16 +3473,55 @@ local function buildUI()
         applyWinSize()
     end)
 
+    local blur
+    pcall(function()
+        blur = Instance.new("BlurEffect")
+        blur.Name = "open2_blur"
+        blur.Size = 0
+        blur.Parent = workspace.CurrentCamera
+    end)
+
+    local isOpen = false
+    local menuToken = 0
+
     local function setMenu(open)
-        win.Visible = open
-        setMenuOpen(open)
+        isOpen = open
+        menuToken = menuToken + 1
+        local token = menuToken
+        local useBlur = blur ~= nil and S.Blur and allowed("Blur")
         if open then
+            refreshInfo()
+            win.Visible = true
             applyWinSize()
+            win.Position = restPos
             clampWin()
+            restPos = win.Position
+            if S.Anim then
+                win.GroupTransparency = 1
+                win.Position = restPos + UDim2.fromOffset(0, 18)
+                tween(win, 0.26, { GroupTransparency = 0, Position = restPos })
+            else
+                win.GroupTransparency = 0
+            end
+            if useBlur then tween(blur, 0.3, { Size = 14 }) end
+        else
+            if blur then tween(blur, 0.2, { Size = 0 }) end
+            if S.Anim then
+                local tw = tween(win, 0.2, { GroupTransparency = 1, Position = restPos + UDim2.fromOffset(0, 14) })
+                tw.Completed:Connect(function()
+                    if token == menuToken then
+                        win.Visible = false
+                        win.Position = restPos
+                    end
+                end)
+            else
+                win.Visible = false
+            end
         end
+        setMenuOpen(open)
     end
 
-    local function toggleMenu() setMenu(not win.Visible) end
+    local function toggleMenu() setMenu(not isOpen) end
 
     closeBtn.MouseButton1Click:Connect(function() setMenu(false) end)
 
@@ -2736,6 +3534,7 @@ local function buildUI()
                     scheduleSave()
                 end
                 if keyBtn then keyBtn.Text = S.MenuKey end
+                notify("Menu key: " .. S.MenuKey, "mkey")
             end
             return
         end
@@ -2746,8 +3545,8 @@ local function buildUI()
 
     if not UserInputService.KeyboardEnabled then
         local mb = Instance.new("TextButton")
-        mb.Size = UDim2.fromOffset(64, 30)
-        mb.Position = UDim2.new(0, 10, 0.5, -15)
+        mb.Size = UDim2.fromOffset(70, 32)
+        mb.Position = UDim2.new(0, 10, 0.5, -16)
         mb.BackgroundColor3 = BLACK
         mb.BackgroundTransparency = 0.1
         mb.AutoButtonColor = false
@@ -2756,7 +3555,7 @@ local function buildUI()
         mb.Font = Enum.Font.Nunito
         mb.TextSize = 14
         mb.Parent = gui
-        corner(mb, 15)
+        corner(mb, 16)
         outline(mb, Color3.fromRGB(50, 50, 50))
         mb.MouseButton1Click:Connect(toggleMenu)
     end
@@ -2768,7 +3567,16 @@ local function buildUI()
             clampWin()
         end)
     end
+
+    labelHook = function(kind, label)
+        addLabelRow(kind, label)
+    end
+    for _, e in pairs(tracked) do addLabelRow(e.kind, e.name) end
+
+    return blur
 end
+
+local uiBlur
 
 genv.open2_unload = function()
     pcall(saveConfig)
@@ -2778,11 +3586,13 @@ genv.open2_unload = function()
     S.Flash = false
     S.Bridge = false
     S.FovOn = false
+    S.ReachOn = false
     pcall(setMenuOpen, false)
     pcall(setFreecam, false)
     pcall(setSpeed, false)
     pcall(setNoclip, false)
     pcall(setFov, false)
+    pcall(setReach, false)
     pcall(restoreGamma)
     pcall(restoreFlash)
     pcall(restoreLights)
@@ -2792,20 +3602,24 @@ genv.open2_unload = function()
     for m in pairs(tracked) do pcall(removeEntry, m) end
     for room in pairs(doors) do pcall(removeDoor, room) end
     for room in pairs(bridgeParts) do pcall(removeBridge, room) end
+    pcall(function() if uiBlur then uiBlur:Destroy() end end)
     pcall(function() bridgeFolder:Destroy() end)
     pcall(function() hlHolder:Destroy() end)
     pcall(function() holder:Destroy() end)
     pcall(function() gui:Destroy() end)
 end
 
-local okUI, errUI = pcall(buildUI)
-if not okUI then
-    warn("[open2] UI: " .. tostring(errUI))
+local okUI, uiRes = pcall(buildUI)
+if okUI then
+    uiBlur = uiRes
+else
+    warn("[open2] UI: " .. tostring(uiRes))
     pcall(notify, "Error: UI", "errui")
 end
 
 safe("start", startLoops)
-if S.Time then setTimer(true) end
 if S.Flash then safe("flash", refreshFlash) end
-print("[open2] " .. VERSION .. " loaded - UI parent: " .. parentKind .. " - menu key: " .. S.MenuKey)
+if S.Time then setTimer(true) end
+if S.Stats then setStats(true) end
+print("[open2] " .. VERSION .. " loaded - device: " .. deviceName .. " - UI parent: " .. parentKind .. " - menu key: " .. S.MenuKey)
 notify("open2 " .. VERSION .. " loaded - press " .. S.MenuKey .. " for menu", "loaded")
